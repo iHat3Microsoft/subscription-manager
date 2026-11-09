@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [
+    { "action": "tool.use", "resource": "read:*out_keys*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/out_keys/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:out_keys/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:./out_keys/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:/etc/mihomo/config.yaml*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/etc/mihomo/config.yaml*", "effect": "deny" }
+  ],
+  "permissions": [
+    { "action": "read", "resource": "*out_keys*", "effect": "deny" },
+    { "action": "read", "resource": "*/out_keys/*", "effect": "deny" },
+    { "action": "read", "resource": "out_keys/*", "effect": "deny" },
+    { "action": "read", "resource": "./out_keys/*", "effect": "deny" },
+    { "action": "read", "resource": "/etc/mihomo/config.yaml*", "effect": "deny" },
+    { "action": "read", "resource": "*/etc/mihomo/config.yaml*", "effect": "deny" }
+  ]
+}

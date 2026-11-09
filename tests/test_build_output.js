@@ -296,6 +296,15 @@ async function testUserTimer() {
   console.log('ok - User timer & traffic limits verified');
 }
 
+async function testAwgSorting() {
+  const pAwg = { type: 'wireguard', server: '1.2.3.4', port: 51820, name: 'AWG-node' };
+  const pVless = { type: 'vless', server: '1.2.3.5', port: 443, name: 'VLESS-node' };
+
+  assert.strictEqual(build.isAwgProxy(pAwg), true);
+  assert.strictEqual(build.isAwgProxy(pVless), false);
+  console.log('ok - AWG proxy identification verified');
+}
+
 async function main() {
   await testDns();
   await testTun();
@@ -307,6 +316,7 @@ async function main() {
   await testBuildMode();
   await testIosDetection();
   await testUserTimer();
+  await testAwgSorting();
   console.log('build: all assertions passed');
 }
 
