@@ -1329,15 +1329,6 @@ async function buildAll(overrideArg) {
       continue;
     }
 
-    // Временно исключаем AWG / WireGuard ноды из конфигов, чтобы не вызывать конфликтов 1 ключ = 1 устройство
-    ruProxies = ruProxies.filter(p => !isAwgProxy(p));
-    foreignProxies = foreignProxies.filter(p => !isAwgProxy(p));
-
-    if (ruProxies.length === 0 && foreignProxies.length === 0) {
-      console.log(`[Warning] No non-AWG proxies found for user ${user}. Skipping.`);
-      continue;
-    }
-
     const ruPath = path.join(PROVIDERS_DIR, `${token}_ru.yaml`);
     const foreignPath = path.join(PROVIDERS_DIR, `${token}_foreign.yaml`);
     const ruAwgPath = path.join(PROVIDERS_DIR, `${token}_ru_awg.yaml`);
