@@ -1411,7 +1411,11 @@ async function buildAll(overrideArg) {
     }
   }
 
-  const subInfoMapPath = path.join(PUBLIC_DIR, '.sub_info.map');
+  const subInfoMapPath = path.join(DATA_DIR, '.sub_info.map');
+  const legacyMapPath = path.join(PUBLIC_DIR, '.sub_info.map');
+  if (fs.existsSync(legacyMapPath)) {
+    try { fs.unlinkSync(legacyMapPath); } catch {}
+  }
   let finalSubInfo = {};
   if (rawArg === 'test' && fs.existsSync(subInfoMapPath)) {
     for (const line of fs.readFileSync(subInfoMapPath, 'utf8').split('\n')) {
