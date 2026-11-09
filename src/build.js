@@ -203,18 +203,20 @@ function buildDns() {
     'enhanced-mode': 'fake-ip',
     'fake-ip-range': '198.18.0.0/15',
     'fake-ip-filter': [
+      '*',
       'rule-set:geosite-private',
       '*.lan',
       '*.local',
       '+.lan',
       '+.local',
+      '+.home.arpa',
       '+.msftconnecttest.com',
       '+.msftncsi.com',
-      '+.telegram.org',
-      '+.t.me',
       '+.stun.*',
       '+.stun.*.*',
-      '+.stun.*.*.*'
+      '+.stun.*.*.*',
+      '+.pool.ntp.org',
+      'time.*.com'
     ],
     'respect-rules': true,
     'default-nameserver': [
@@ -227,25 +229,29 @@ function buildDns() {
     ],
     'direct-nameserver': [
       'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-      '77.88.8.8#disable-ipv6=true'
+      'tls://77.88.8.8#disable-ipv6=true'
     ],
     nameserver: [
       'https://1.1.1.1/dns-query#🌍 Зарубежный сервер',
       'https://8.8.8.8/dns-query#🌍 Зарубежный сервер'
     ],
     'nameserver-policy': {
+      '*': ['system'],
+      '+.lan': ['system'],
+      '+.local': ['system'],
+      '+.home.arpa': ['system'],
       'rule-set:geosite-private': ['system'],
-      'geosite:category-ru': [
+      'rule-set:geosite-ru': [
         'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-        '77.88.8.8#disable-ipv6=true'
+        'tls://77.88.8.8#disable-ipv6=true'
       ],
       '+.ru': [
         'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-        '77.88.8.8#disable-ipv6=true'
+        'tls://77.88.8.8#disable-ipv6=true'
       ],
       '+.xn--p1ai': [
         'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-        '77.88.8.8#disable-ipv6=true'
+        'tls://77.88.8.8#disable-ipv6=true'
       ]
     }
   };
@@ -258,19 +264,12 @@ const SYSTEM_EXCLUDE_PACKAGES = [
 function buildTun(excludePackages, options = {}) {
   const isExp = Boolean(options.experimental);
   const isIos = Boolean(options.ios);
-  const routeExclude = isExp
-    ? [
-        '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
-        '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
-        '192.88.99.0/24', '192.168.0.0/16', '198.51.100.0/24', '203.0.113.0/24',
-        '224.0.0.0/3', 'fc00::/7', 'fe80::/10'
-      ]
-    : [
-        '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
-        '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
-        '192.88.99.0/24', '192.168.0.0/16', '198.51.100.0/24', '203.0.113.0/24',
-        '224.0.0.0/3', '::/127', 'fc00::/7', 'fe80::/10', 'ff00::/8'
-      ];
+  const routeExclude = [
+    '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+    '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
+    '192.88.99.0/24', '192.168.0.0/16', '198.51.100.0/24', '203.0.113.0/24',
+    '224.0.0.0/3', 'fc00::/7', 'fe80::/10'
+  ];
 
   const finalPackages = isIos
     ? []
@@ -283,12 +282,9 @@ function buildTun(excludePackages, options = {}) {
     'dns-hijack': ['any:53', 'tcp://any:53'],
     'strict-route': true,
     'route-exclude-address': routeExclude,
-    'exclude-package': finalPackages
+    'exclude-package': finalPackages,
+    'inet6-address': ['fdfe:dcba:9876::1/126']
   };
-
-  if (isExp) {
-    tun['inet6-address'] = ['fdfe:dcba:9876::1/126'];
-  }
 
   return tun;
 }
@@ -376,9 +372,9 @@ function buildProxyGroups(options = {}) {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 180,
-      timeout: 3000,
-      'max-failed-times': 1,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       use: ['foreign_servers']
     },
     {
@@ -387,9 +383,9 @@ function buildProxyGroups(options = {}) {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 180,
-      timeout: 3000,
-      'max-failed-times': 1,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       use: ['ru_servers']
     },
     {
@@ -398,11 +394,10 @@ function buildProxyGroups(options = {}) {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 180,
-      timeout: 3000,
-      'max-failed-times': 1,
-      proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор'],
-      use: ['ru_servers', 'foreign_servers']
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
+      proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор']
     }
   ];
 
@@ -414,9 +409,9 @@ function buildProxyGroups(options = {}) {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 180,
-      timeout: 3000,
-      'max-failed-times': 1,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       use: ['foreign_servers']
     });
   }
@@ -467,8 +462,8 @@ function buildProxyGroups(options = {}) {
       name: '🎵 Spotify / SoundCloud',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Spotify.png',
-      proxies: ['♻️ Сначала РФ', '🌍 Зарубежный сервер', 'Без VPN (напрямую)'],
-      use: ['ru_servers', 'foreign_servers']
+      proxies: ['🌍 Зарубежный сервер', 'Без VPN (напрямую)'],
+      use: ['foreign_servers']
     },
     {
       name: '🚫 Заблокированные сайты (RU)',
@@ -609,6 +604,22 @@ function buildRuleProviders(options = {}) {
       format: 'mrs',
       url: 'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/private.mrs',
       path: './rule-sets/geosite-private.mrs',
+      interval: 86400
+    },
+    'geosite-ru': {
+      type: 'http',
+      behavior: 'domain',
+      format: 'mrs',
+      url: 'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/category-ru.mrs',
+      path: './rule-sets/geosite-ru.mrs',
+      interval: 86400
+    },
+    'geoip-ru': {
+      type: 'http',
+      behavior: 'ipcidr',
+      format: 'mrs',
+      url: 'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/ru.mrs',
+      path: './rule-sets/geoip-ru.mrs',
       interval: 86400
     },
     discord_voiceips: {
@@ -854,16 +865,14 @@ function buildRuleProviders(options = {}) {
 }
 
 function buildRules(options = {}) {
-  const isExp = Boolean(options.experimental);
   const isBig = options.adblock === 'big';
   const adblockRule = isBig
     ? 'RULE-SET,oisd_big,Реклама'
     : 'RULE-SET,oisd_small,Реклама';
   const rules = [];
 
-  if (isExp) {
-    rules.push('IP-CIDR6,::/0,REJECT-DROP,no-resolve');
-  }
+  // 0. Защита от утечек IPv6 (Sinkhole) на самом верху для мгновенного REJECT-DROP
+  rules.push('IP-CIDR6,::/0,REJECT-DROP,no-resolve');
 
   rules.push(
     // 1. Локальные сети и базовые порты/процессы
@@ -881,13 +890,14 @@ function buildRules(options = {}) {
     // 3. Торренты, игры и локальные приложения
     'RULE-SET,torrent-clients,DIRECT',
     'PROCESS-NAME-REGEX,(?i).*torrent.*,DIRECT',
+    'AND,((RULE-SET,games-direct),(RULE-SET,rknasnblock,no-resolve)),🌍 Зарубежный сервер',
     'RULE-SET,games-direct,🎮 Игры (DIRECT)',
     'RULE-SET,ru_apps,DIRECT',
 
     // 4. Реклама
     adblockRule,
 
-    // 4. Целевые сервисы (домены и процессы)
+    // 5. Целевые сервисы (домены и процессы)
     'RULE-SET,geosite-youtube,▶️ YouTube',
     'RULE-SET,discord_vc,💬 Discord',
     'OR,((RULE-SET,geosite-discord),(PROCESS-NAME,Discord.exe)),💬 Discord',
@@ -909,25 +919,29 @@ function buildRules(options = {}) {
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',
     'RULE-SET,geosite-google,🔎 Google',
 
-    // 5. Заблокированные домены РФ (должны идти ДО безусловных .ru)
+    // 6. Заблокированные домены РФ (должны идти ДО безусловных .ru)
     'RULE-SET,ru-bundle,🚫 Заблокированные сайты (RU)',
     'RULE-SET,ru-blocked,🚫 Заблокированные сайты (RU)',
 
-    // 6. Прямой RU-трафик по доменным зонам (по умолчанию 'Без VPN (напрямую)')
+    // 7. Прямой RU-трафик по доменным зонам (по умолчанию 'Без VPN (напрямую)')
     'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик',
     'DOMAIN-SUFFIX,xn--p1ai,🇷🇺 Российский трафик',
     'DOMAIN-SUFFIX,su,🇷🇺 Российский трафик',
 
-    // 7. IP-правила (в самом низу перед MATCH)
+    // 8. IP-правила целевых сервисов (с no-resolve, чтобы не резолвить лишний раз домены)
     'RULE-SET,discord_voiceips,💬 Discord,no-resolve',
     'RULE-SET,telegram-ips,➤ Telegram,no-resolve',
     'RULE-SET,facebook-ips,📞 WhatsApp,no-resolve',
     'RULE-SET,google-geoip,🔎 Google,no-resolve',
-    'GEOIP,RU,🇷🇺 Российский трафик',
+
+    // 9. Фильтрация неклассифицированного трафика по IP:
+    // Сначала заблокированные подсети (Fastly, блокировки РКН),
+    // затем RU IP-пространство (без no-resolve, чтобы отрезолвить оставшийся домен при необходимости)
     'IP-CIDR,151.101.0.0/16,🚫 Заблокированные сайты (RU)',
     'RULE-SET,rknasnblock,🚫 Заблокированные сайты (RU)',
+    'RULE-SET,geoip-ru,🇷🇺 Российский трафик',
 
-    // 8. Финальный фоллбэк
+    // 10. Финальный фоллбэк
     'MATCH,🌐 Остальной трафик'
   );
 
@@ -936,10 +950,9 @@ function buildRules(options = {}) {
 
 // Generate the complete Mihomo config template for a user
 function generateConfig(userName, ruProviderUrl, foreignProviderUrl, excludePackages = [], options = {}) {
-  const isExp = Boolean(options.experimental);
   return {
     mode: 'rule',
-    ipv6: isExp,
+    ipv6: true,
     'log-level': 'info',
     'allow-lan': false,
     'unified-delay': true,

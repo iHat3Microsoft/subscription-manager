@@ -21,15 +21,22 @@ async function testDns() {
   assert.ok(dns.nameserver.some(ns => ns.includes('1.1.1.1')), 'nameserver must include 1.1.1.1');
   assert.ok(dns.nameserver.some(ns => ns.includes('8.8.8.8')), 'nameserver must include 8.8.8.8');
 
+  assert.ok(dns['fake-ip-filter'].includes('*'), 'fake-ip-filter must include * for single-label hostnames');
   assert.ok(dns['fake-ip-filter'].includes('rule-set:geosite-private'), 'fake-ip-filter must include rule-set:geosite-private');
   assert.ok(dns['fake-ip-filter'].includes('+.lan'), 'fake-ip-filter must include +.lan');
   assert.ok(dns['fake-ip-filter'].includes('+.local'), 'fake-ip-filter must include +.local');
+  assert.ok(dns['fake-ip-filter'].includes('+.home.arpa'), 'fake-ip-filter must include +.home.arpa');
   assert.ok(dns['fake-ip-filter'].includes('+.msftncsi.com'), 'fake-ip-filter must include msftncsi');
   assert.ok(dns['fake-ip-filter'].includes('+.stun.*'), 'fake-ip-filter must include stun');
   assert.ok(dns['fake-ip-filter'].includes('+.stun.*.*'), 'fake-ip-filter must include expanded stun');
+  assert.ok(dns['fake-ip-filter'].includes('+.pool.ntp.org'), 'fake-ip-filter must include pool.ntp.org');
+  assert.ok(dns['fake-ip-filter'].includes('time.*.com'), 'fake-ip-filter must include time.*.com');
+  assert.strictEqual(dns['fake-ip-filter'].includes('+.telegram.org'), false, 'telegram must NOT be in fake-ip-filter');
 
+  assert.deepStrictEqual(dns['nameserver-policy']['*'], ['system'], 'nameserver-policy must include * -> system');
   assert.deepStrictEqual(dns['nameserver-policy']['rule-set:geosite-private'], ['system'], 'nameserver-policy must include geosite-private -> system');
-  assert.ok(dns['nameserver-policy']['geosite:category-ru'], 'nameserver-policy must include geosite:category-ru');
+  assert.ok(dns['nameserver-policy']['rule-set:geosite-ru'], 'nameserver-policy must include rule-set:geosite-ru');
+  assert.strictEqual(dns['nameserver-policy']['geosite:category-ru'], undefined, 'geosite:category-ru must be replaced with MRS');
   assert.ok(dns['nameserver-policy']['+.ru'], 'nameserver-policy must include +.ru');
   assert.ok(dns['nameserver-policy']['+.xn--p1ai'], 'nameserver-policy must include +.xn--p1ai');
 
@@ -39,9 +46,10 @@ async function testDns() {
 async function testTun() {
   const stableTun = build.buildTun([], { experimental: false });
   assert.strictEqual(stableTun.stack, undefined, 'stack must be omitted for backward compatibility');
-  assert.strictEqual(stableTun['inet6-address'], undefined);
-  assert.ok(stableTun['route-exclude-address'].includes('::/127'));
-  assert.ok(stableTun['route-exclude-address'].includes('ff00::/8'));
+  assert.deepStrictEqual(stableTun['inet6-address'], ['fdfe:dcba:9876::1/126'], 'inet6-address sinkhole must be enabled');
+  assert.strictEqual(stableTun['route-exclude-address'].includes('::/127'), false);
+  assert.strictEqual(stableTun['route-exclude-address'].includes('ff00::/8'), false);
+  assert.ok(stableTun['route-exclude-address'].includes('fc00::/7'));
 
   const expTun = build.buildTun([], { experimental: true });
   assert.strictEqual(expTun.stack, undefined, 'stack must be omitted for backward compatibility');
@@ -89,8 +97,8 @@ async function testProxyGroups() {
   assert.strictEqual(expForeign.proxies[1], '⚡ Параллельно', 'Balancing must be second in experimental mode');
 
   const autoForeign = stableGroups.find(g => g.name === '♻️ Автовыбор');
-  assert.strictEqual(autoForeign.timeout, 3000);
-  assert.strictEqual(autoForeign['max-failed-times'], 1);
+  assert.strictEqual(autoForeign.timeout, 4000);
+  assert.strictEqual(autoForeign['max-failed-times'], 3);
 
   const aiGroup = stableGroups.find(g => g.name === '🤖 AI (Нейронки)');
   assert.deepStrictEqual(aiGroup.proxies, ['♻️ Автовыбор', '🌍 Зарубежный сервер']);
@@ -106,7 +114,7 @@ async function testProxyGroups() {
   const musicGroup = stableGroups.find(g => g.name === '🎵 Spotify / SoundCloud');
   assert.ok(musicGroup, 'Spotify / SoundCloud group must exist');
   assert.strictEqual(musicGroup.hidden, undefined, 'Spotify / SoundCloud group must be visible');
-  assert.deepStrictEqual(musicGroup.proxies, ['♻️ Сначала РФ', '🌍 Зарубежный сервер', 'Без VPN (напрямую)']);
+  assert.deepStrictEqual(musicGroup.proxies, ['🌍 Зарубежный сервер', 'Без VPN (напрямую)']);
 
   const abroadGroup = stableGroups.find(g => g.name === '🇷🇺 Российский трафик');
   assert.ok(abroadGroup, 'Российский трафик must exist');
@@ -132,6 +140,10 @@ async function testRuleProviders() {
 
   assert.strictEqual(defaultProviders['geosite-private'].format, 'mrs');
   assert.strictEqual(defaultProviders['geosite-private'].path, './rule-sets/geosite-private.mrs');
+  assert.strictEqual(defaultProviders['geosite-ru'].format, 'mrs');
+  assert.strictEqual(defaultProviders['geosite-ru'].path, './rule-sets/geosite-ru.mrs');
+  assert.strictEqual(defaultProviders['geoip-ru'].format, 'mrs');
+  assert.strictEqual(defaultProviders['geoip-ru'].path, './rule-sets/geoip-ru.mrs');
   assert.strictEqual(defaultProviders['geosite-tiktok'].format, 'mrs');
   assert.strictEqual(defaultProviders['geosite-tiktok'].path, './rule-sets/tiktok.mrs');
   assert.strictEqual(defaultProviders['geosite-soundcloud'].format, 'mrs');
@@ -142,7 +154,7 @@ async function testRuleProviders() {
 
 async function testRules() {
   const stableRules = build.buildRules({ experimental: false });
-  assert.strictEqual(stableRules.some(r => r.startsWith('IP-CIDR6,::/0')), false);
+  assert.strictEqual(stableRules[0], 'IP-CIDR6,::/0,REJECT-DROP,no-resolve');
   assert.strictEqual(stableRules.some(r => r.includes('quic')), false);
   assert.ok(stableRules.includes('RULE-SET,oisd_small,Реклама'), 'default must use oisd_small');
 
@@ -158,7 +170,8 @@ async function testRules() {
   const ruBlockedIdx = stableRules.findIndex(r => r.includes('ru-blocked'));
   const ruDirectIdx = stableRules.findIndex(r => r === 'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик');
   const xnDirectIdx = stableRules.findIndex(r => r === 'DOMAIN-SUFFIX,xn--p1ai,🇷🇺 Российский трафик');
-  const rknAsnIdx = stableRules.findIndex(r => r.includes('rknasnblock'));
+  const rknAsnIdx = stableRules.findLastIndex(r => r.includes('rknasnblock'));
+  const geoipRuIdx = stableRules.findIndex(r => r.includes('geoip-ru'));
   const matchIdx = stableRules.findIndex(r => r.startsWith('MATCH'));
 
   assert.ok(myRulesIdx < stableRules.findIndex(r => r.includes('games-direct')), 'my-rules must be above games-direct');
@@ -170,9 +183,11 @@ async function testRules() {
 
   // IP rules at the bottom
   assert.ok(rknAsnIdx > ruDirectIdx, 'rknasnblock must be below domain rules');
+  assert.ok(rknAsnIdx < geoipRuIdx, 'rknasnblock must be above geoip-ru to prevent CDN blocking issues');
   assert.ok(stableRules.includes('IP-CIDR,151.101.0.0/16,🚫 Заблокированные сайты (RU)'), 'Fastly CDN rule must be present');
-  assert.strictEqual(stableRules.find(r => r.includes('rknasnblock')), 'RULE-SET,rknasnblock,🚫 Заблокированные сайты (RU)', 'rknasnblock must resolve unclassified CDN IPs');
-  assert.ok(stableRules.find(r => r.startsWith('GEOIP,RU')).endsWith('no-resolve') || stableRules.find(r => r === 'GEOIP,RU,🇷🇺 Российский трафик'), 'GEOIP,RU must be near bottom');
+  assert.strictEqual(stableRules.find(r => r.includes('games-direct') && r.includes('AND')), 'AND,((RULE-SET,games-direct),(RULE-SET,rknasnblock,no-resolve)),🌍 Зарубежный сервер');
+  assert.strictEqual(stableRules.find(r => r.includes('geoip-ru')), 'RULE-SET,geoip-ru,🇷🇺 Российский трафик', 'geoip-ru must route Russian IPs to Russian selector');
+  assert.strictEqual(stableRules.some(r => r.startsWith('GEOIP,RU')), false, 'GEOIP,RU must be replaced with MRS rule-set');
   assert.strictEqual(matchIdx, stableRules.length - 1, 'MATCH must be the final rule');
   assert.strictEqual(stableRules.some(r => r.includes('IP-ASN')), false, 'IP-ASN must be removed to avoid downloading GeoASN.dat');
 
@@ -196,7 +211,7 @@ async function testRules() {
 
 async function testGenerateConfig() {
   const stable = build.generateConfig('User1', 'http://ru', 'http://foreign', [], { experimental: false });
-  assert.strictEqual(stable.ipv6, false);
+  assert.strictEqual(stable.ipv6, true, 'IPv6 sinkhole must be enabled by default');
   assert.strictEqual(stable.tun.stack, undefined);
   assert.strictEqual(stable['keep-alive-idle'], 30, 'keep-alive-idle must be 30');
   assert.strictEqual(stable['keep-alive-interval'], 15, 'keep-alive-interval must be 15');
