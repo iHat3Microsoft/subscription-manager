@@ -144,3 +144,56 @@ but was never pushed to GitLab. Some changes may be lost. TODO:
 - `global-client-fingerprint` в Mihomo v1.19.x удален из корня конфига (вызывает `3008error`). `client-fingerprint` задается внутри настроек конкретных прокси-узлов.
 - `tun.stack`: намеренно не указывается в генерируемом конфиге. Новые клиенты (v1.19.32+) автоматически подставляют дефолтный `mips` (Mihomo IP Stack), а старые клиенты (до v1.19.31) — дефолтный `gvisor`. Явное указание `stack: mips` приводило к сбою обновления на старых версиях.
 - `strategy: sticky-sessions` автоматически склеивает поддомены по eTLD+1 и кэширует сессию на 10 минут.
+
+---
+
+## Session notes — Angie / Docker integration, sub.html brutalist redesign, timers & architecture, 2026-10-25
+
+### 1. Архитектура Angie на проде (`/opt/xray-vps-setup/angie.conf` в контейнере `angie`)
+- **Совместная работа с VLESS (Xray):**
+  - Angie слушает `127.0.0.1:4123` (`ssl proxy_protocol`).
+  - Сервер `api.domain` проксирует в Xray на `127.0.0.1:8000`. **Этот блок никогда не трогается.**
+  - Сервер `sub.domain` отдаёт подписки из `/opt/subscription-manager/public`.
+- **Как починили показ веб-страницы в Zen/Chromium вместо скачивания YAML:**
+  - В `location /configs/` проверка `$is_vpn_client = 0` отправляет браузеры на `rewrite ^ /sub.html last;`.
+  - **Ключевой фикс:** `last` вместо `break`. При `break` запрос оставался в блоке `/configs/` и получал `Content-Disposition: attachment` (браузер принудительно скачивал YAML на диск). При `last` запрос переходит в `location = /sub.html` с `Content-Type: text/html` без заголовка `attachment`.
+- **Защита от утечек токенов по открытому HTTP (порт 80):**
+  - Вместо `301 https://...` (который успевает слить токен в открытом эфире):
+    - `location ~* ^/(configs|providers)/` на порту 80 возвращает `return 444;` и пишет нарушителей в `/var/log/angie/http_token_leaks.log`.
+    - `location ^~ /.well-known/acme-challenge/` проксируется на `127.0.0.1:8080`, гарантируя выпуск и продление сертификатов Let's Encrypt через встроенный ACME Angie.
+- **Docker bind-mount ловушка (Vim Inode):**
+  - При `vim /opt/xray-vps-setup/angie.conf` создаётся новый inode, и контейнер `angie` продолжает читать старый файл со старым inode.
+  - Решение: после правок всегда выполнять `docker restart angie` (или `docker cp ... angie:/etc/angie/angie.conf && docker exec angie angie -s reload`).
+- **Права доступа (EACCES на сервере):**
+  - `deploy-bot` пишет из GitLab CI, а `chm0d777` запускает `buildvpn`.
+  - Лечится раз и навсегда: `sudo chmod -R 777 /opt/subscription-manager/public /opt/subscription-manager/templates` (или через ACL: `setfacl -R -m u:deploy-bot:rwx,u:chm0d777:rwx ...`).
+
+### 2. Дизайн `sub.html` (Omarchy Matte Black / Brutalist)
+- Полный отказ от скруглений и теней (`border-radius: 0px !important; box-shadow: none !important;`).
+- Палитра: глубокий черный `#090909`, `#121212`, `#161616`, карточки `#1a1a1a`, тёплый янтарь `#e58e0a`.
+- Шрифт: `Inter` с системным фоллбэком.
+- Устранение прыжка: `align-items: flex-start; padding: 48px 16px 64px;` фиксирует верх карточки, страница растёт плавно вниз.
+- Без лишнего текста: футер снизу удалён. Без смайликов на кнопках (чистый SVG).
+- Динамическое имя VPN из хоста/query без хардкода.
+- Рекомендации клиентов:
+  - **Android:** только **Clash Meta for Android** (F-Droid) с плашкой `Рекомендуем`. Вторым — CMFA APK (GitHub), третьим — FlClash.
+  - **Windows:** **FlClash** и **Clash Verge Rev** (`Рекомендуем`).
+  - **macOS:** **Clash Verge Rev** и **FlClash** (`Рекомендуем`).
+  - **Linux:** **Clash Verge Rev** (`Рекомендуем`), в спойлере AUR `yay -S mihomo-bin` (CLI без GUI). Шаг 3: «В клиенте включите режим TUN, оставьте System Proxy выключенным».
+  - **iOS:** только **Clash Mi** и **Rabbit Hole** из App Store (платные клиенты скрыты).
+
+### 3. Таймеры и лимиты `timer.txt`
+- `data/<user>/timer.txt`: `7d`, `30d 50GB`, `2026-11-20`.
+- `src/build.js` при сборке парсит их и генерирует `/opt/subscription-manager/public/.sub_info.map`.
+- Angie подключает карту через `include /opt/subscription-manager/public/.sub_info.map;` в `map $uri $user_sub_info`.
+
+### 4. Теоретический бэклог и архитектура (из обсуждения с Argon)
+- **QUIC vs VLESS TCP Meltdown:** при инкапсуляции QUIC в TCP VLESS возникает двойной контроль перегрузки. Решение: маршрутизация QUIC через SUB-RULE только на 10G UDP-ноды (AWG 3.1 + Hy2) с `exclude-filter: "(?i)vless"`.
+- **PUBG и заблокированный AWS:** лобби и античит идут по TCP на AWS (блокируются РКН), а сам матч идёт по UDP на сервер во Франкфурте (тоже в AWS). Если пустить весь AWS в VPN выше `games-direct`, вырастет пинг в катке. Решение: разделение по протоколу `AND,((NETWORK,tcp),(RULE-SET,amazon-ips))` или точечные доменные правила `pubg.com` выше `games-direct`.
+- **Замена Fastly:** замена ручного CIDR `151.101.0.0/16` на динамический `fastly.mrs` (`meta-rules-dat`).
+- **Anycast GeoIP RU:** перенос `GEOIP,RU` ниже `rknasnblock` или полный отказ от монолитного `GeoIP.dat` в пользу `ru.mrs`.
+- **WireGuard / AWG Multi-device:** фоновые запросы клиентов (`interval: 3600`) ломают наивную ротацию ключей «на каждый запрос». Заголовок `x-hwid` шлют не все клиенты. Решение: суб-профили (`${token}_pc`, `${token}_phone`) или фингерпринтинг при первом добавлении профиля.
+- **Zashboard:** интеграция в `custom.yaml` (external-controller, external-ui, secret).
+- **Десктопный Яндекс.Браузер:** изоляция через `PROCESS-NAME,browser.exe,DIRECT`.
+- **Полная дорожная карта:** вынесена в `TODO.md` и `FUTURE_PLANS.md`.
+
