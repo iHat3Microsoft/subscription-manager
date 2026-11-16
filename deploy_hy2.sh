@@ -192,6 +192,42 @@ ssh_remote() {
     "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
 }
 
+SUDO_PASS=""
+SUDO_NOPASSWD=0
+
+sudo_init() {
+    if ssh_remote "sudo -n true" 2>/dev/null; then
+        SUDO_NOPASSWD=1
+        echo "[*] sudo: NOPASSWD available on $TARGET"
+        return 0
+    fi
+    if [[ -t 0 ]]; then
+        read -rsp "[sudo] password for remote $TARGET: " SUDO_PASS
+        echo
+    elif [[ -e /dev/tty ]]; then
+        read -rsp "[sudo] password for remote $TARGET: " SUDO_PASS </dev/tty
+        echo >/dev/tty
+    else
+        echo "[!] sudo requires a password but no TTY available." >&2
+        echo "    Configure NOPASSWD sudoers on $TARGET or run interactively." >&2
+        exit 1
+    fi
+    if ! printf '%s\n' "$SUDO_PASS" | ssh_remote "sudo -S true" 2>/dev/null; then
+        echo "[!] sudo authentication failed on $TARGET" >&2
+        exit 1
+    fi
+    echo "[*] sudo: authenticated on $TARGET"
+}
+
+ssh_sudo() {
+    local cmd="$*"
+    if [[ "$SUDO_NOPASSWD" -eq 1 ]]; then
+        ssh_remote "sudo bash -c $(printf '%q' "$cmd")"
+    else
+        printf '%s\n' "$SUDO_PASS" | ssh_remote "sudo -S -p '' bash -c $(printf '%q' "$cmd")"
+    fi
+}
+
 scp_to_remote() {
     local src="$1"
     local dst="$2"
@@ -211,6 +247,8 @@ CHECK_CONN=$(ssh_remote "echo ok" 2>&1) || {
     exit 1
 }
 
+sudo_init
+
 # 1. Install Hysteria 2 if not installed
 echo "[*] Checking if Hysteria 2 is installed on $TARGET..."
 HY2_INSTALLED="$(
@@ -220,7 +258,7 @@ HY2_INSTALLED="$(
 
 if [[ "$HY2_INSTALLED" != "yes" ]]; then
     echo "[*] Installing official Hysteria 2 via https://get.hy2.sh/ ..."
-    ssh_remote "curl -fsSL https://get.hy2.sh/ | sudo bash"
+    ssh_sudo "curl -fsSL https://get.hy2.sh/ | bash"
     echo "[+] Hysteria 2 installed successfully"
 else
     HY2_VER="$(ssh_remote "/usr/local/bin/hysteria version 2>/dev/null | head -n1 || echo 'installed'")"
@@ -229,7 +267,7 @@ fi
 
 # 2. Configure directories and TLS
 echo "[*] Configuring /etc/hysteria..."
-ssh_remote "sudo mkdir -p /etc/hysteria && sudo chmod 750 /etc/hysteria"
+ssh_sudo "mkdir -p /etc/hysteria && chmod 750 /etc/hysteria"
 
 USE_SELF_SIGNED=0
 if [[ -z "$DOMAIN" || "$INSECURE" -eq 1 ]]; then
@@ -239,11 +277,11 @@ fi
 if [[ "$USE_SELF_SIGNED" -eq 1 ]]; then
     SNI_NAME="${DOMAIN:-$TARGET}"
     echo "[*] Ensuring self-signed certificate for $SNI_NAME..."
-    ssh_remote "if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ]; then
-        sudo openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+    ssh_sudo "if [ ! -f /etc/hysteria/server.crt ] || [ ! -f /etc/hysteria/server.key ]; then
+        openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
             -keyout /etc/hysteria/server.key -out /etc/hysteria/server.crt \
             -days 3650 -subj '/CN=$SNI_NAME'
-        sudo chmod 640 /etc/hysteria/server.key /etc/hysteria/server.crt
+        chmod 640 /etc/hysteria/server.key /etc/hysteria/server.crt
     fi"
 fi
 
@@ -320,12 +358,12 @@ LOCAL_SERVER_CONF="$TMPDIR/config.yaml"
 
 REMOTE_TMP_CONF="/tmp/hy2_deploy_${$}.yaml"
 scp_to_remote "$LOCAL_SERVER_CONF" "$REMOTE_TMP_CONF"
-ssh_remote "sudo cp $(sq "$REMOTE_TMP_CONF") /etc/hysteria/config.yaml && rm -f $(sq "$REMOTE_TMP_CONF")"
-ssh_remote "sudo chown -R hysteria:hysteria /etc/hysteria 2>/dev/null || true; sudo chmod 640 /etc/hysteria/config.yaml"
+ssh_sudo "cp $(sq "$REMOTE_TMP_CONF") /etc/hysteria/config.yaml && rm -f $(sq "$REMOTE_TMP_CONF")"
+ssh_sudo "chown -R hysteria:hysteria /etc/hysteria 2>/dev/null || true; chmod 640 /etc/hysteria/config.yaml"
 
 # 5. Enable and start service
 echo "[*] Starting hysteria-server.service..."
-ssh_remote "sudo systemctl daemon-reload && sudo systemctl enable hysteria-server.service && sudo systemctl restart hysteria-server.service"
+ssh_sudo "systemctl daemon-reload && systemctl enable hysteria-server.service && systemctl restart hysteria-server.service"
 
 SERVICE_STATUS="$(ssh_remote "systemctl is-active hysteria-server.service 2>/dev/null || systemctl is-active hysteria.service 2>/dev/null || echo 'inactive'" | tr -d '\r\n')"
 

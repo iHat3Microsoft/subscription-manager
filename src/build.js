@@ -1302,6 +1302,10 @@ async function buildAll(overrideArg) {
     };
 
     const sortProxies = (a, b) => {
+      const aPin = a.name.startsWith('0_');
+      const bPin = b.name.startsWith('0_');
+      if (aPin && !bPin) return -1;
+      if (!aPin && bPin) return 1;
       const a10g = a.name.includes('10гбит') || a.name.includes('10G') || a.name.includes('10gbit');
       const b10g = b.name.includes('10гбит') || b.name.includes('10G') || b.name.includes('10gbit');
       if (a10g && !b10g) return -1;
