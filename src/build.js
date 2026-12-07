@@ -225,7 +225,8 @@ function buildDns() {
     ],
     'proxy-server-nameserver': [
       'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-      'tls://77.88.8.8#disable-ipv6=true'
+      'tls://77.88.8.8#disable-ipv6=true',
+      'system'
     ],
     'direct-nameserver': [
       'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
@@ -403,6 +404,7 @@ function buildProxyGroups() {
       interval: 120,
       timeout: 3000,
       'max-failed-times': 2,
+      'exclude-filter': '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
       use: ['foreign_servers']
     }
   ];
@@ -540,7 +542,7 @@ function buildProxyGroups() {
       name: '🇷🇺 Российский трафик',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Russia.png',
-      proxies: ['Без VPN (напрямую)', '🇷🇺 Российские серверы']
+      proxies: ['Без VPN (напрямую)', '🇷🇺 Российские серверы', '🌍 Зарубежный сервер']
     },
     {
       name: '🎮 Игры (DIRECT)',
@@ -1181,6 +1183,44 @@ function applyCustomConfig(baseConfig, userDir, user) {
   return masterConfig;
 }
 
+function getProtocolRank(p) {
+  const type = String((p && p.type) || '').toLowerCase();
+  if (type === 'hysteria2' || type === 'hysteria') return 30;
+  if (type === 'vless') return 20;
+  if (type === 'wireguard') return 10;
+  return 0;
+}
+
+function isCdnProxy(p) {
+  if (!p || typeof p !== 'object') return false;
+  if (String(p.network || '').toLowerCase() === 'xhttp') return true;
+  return /(?:^|[\s_-])(cdn|бс|whitelist)(?:$|[\s_-])/i.test(String(p.name || ''));
+}
+
+function sortProxies(a, b) {
+  const aName = String((a && a.name) || '');
+  const bName = String((b && b.name) || '');
+  const aPin = aName.startsWith('0_');
+  const bPin = bName.startsWith('0_');
+  if (aPin && !bPin) return -1;
+  if (!aPin && bPin) return 1;
+
+  const aCdn = isCdnProxy(a);
+  const bCdn = isCdnProxy(b);
+  if (!aCdn && bCdn) return -1;
+  if (aCdn && !bCdn) return 1;
+
+  const a10g = aName.includes('10гбит') || aName.includes('10G') || aName.includes('10gbit');
+  const b10g = bName.includes('10гбит') || bName.includes('10G') || bName.includes('10gbit');
+  if (a10g && !b10g) return -1;
+  if (!a10g && b10g) return 1;
+
+  const aRank = getProtocolRank(a);
+  const bRank = getProtocolRank(b);
+  if (aRank !== bRank) return bRank - aRank;
+  return aName.localeCompare(bName);
+}
+
 // Process all users in the data directory
 async function buildAll(overrideArg) {
   if (!fs.existsSync(DATA_DIR)) {
@@ -1258,29 +1298,6 @@ async function buildAll(overrideArg) {
 
     ruProxies = ruProxies.map(sanitizeWireGuard).filter(isValidProxy);
     foreignProxies = foreignProxies.map(sanitizeWireGuard).filter(isValidProxy);
-
-    const getProtocolRank = p => {
-      const type = String(p.type || '').toLowerCase();
-      if (type === 'hysteria2' || type === 'hysteria') return 30;
-      if (type === 'vless') return 20;
-      if (type === 'wireguard') return 10;
-      return 0;
-    };
-
-    const sortProxies = (a, b) => {
-      const aPin = a.name.startsWith('0_');
-      const bPin = b.name.startsWith('0_');
-      if (aPin && !bPin) return -1;
-      if (!aPin && bPin) return 1;
-      const a10g = a.name.includes('10гбит') || a.name.includes('10G') || a.name.includes('10gbit');
-      const b10g = b.name.includes('10гбит') || b.name.includes('10G') || b.name.includes('10gbit');
-      if (a10g && !b10g) return -1;
-      if (!a10g && b10g) return 1;
-      const aRank = getProtocolRank(a);
-      const bRank = getProtocolRank(b);
-      if (aRank !== bRank) return bRank - aRank;
-      return a.name.localeCompare(b.name);
-    };
 
     // Deduplicate by endpoint (type:server:port), then disambiguate duplicate names
     const deduplicateProxies = list => {
@@ -1376,6 +1393,8 @@ async function buildAll(overrideArg) {
 
 module.exports = {
   isAwgProxy,
+  isCdnProxy,
+  sortProxies,
   buildDns,
   buildTun,
   buildSniffer,

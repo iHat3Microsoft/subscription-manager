@@ -14,7 +14,11 @@ async function testDns() {
 
   assert.ok(Array.isArray(dns['proxy-server-nameserver']), 'proxy-server-nameserver must be an array');
   assert.ok(dns['proxy-server-nameserver'].some(s => s.includes('yandex')), 'proxy-server-nameserver must include yandex');
-  assert.ok(dns['proxy-server-nameserver'].every(s => s.includes('disable-ipv6=true')), 'proxy-server-nameserver must have disable-ipv6=true');
+  assert.ok(dns['proxy-server-nameserver'].includes('system'), 'proxy-server-nameserver must include system fallback');
+  assert.ok(
+    dns['proxy-server-nameserver'].filter(s => s !== 'system').every(s => s.includes('disable-ipv6=true')),
+    'non-system proxy-server-nameserver entries must have disable-ipv6=true'
+  );
   assert.ok(dns['direct-nameserver'].every(s => s.includes('disable-ipv6=true')), 'direct-nameserver must have disable-ipv6=true');
 
   assert.ok(dns.nameserver.every(ns => ns.includes('#🌍 Зарубежный сервер')), 'nameserver DoH must route to proxy group via # suffix');
@@ -78,6 +82,15 @@ async function testProxyGroups() {
   assert.ok(lbGroup, 'load-balance group must exist for all users');
   assert.strictEqual(lbGroup.type, 'load-balance');
   assert.strictEqual(lbGroup.strategy, 'sticky-sessions');
+  assert.strictEqual(
+    lbGroup['exclude-filter'],
+    '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
+    'load-balance must exclude CDN/whitelist nodes'
+  );
+
+  const autoGroup = groups.find(g => g.name === '♻️ Автовыбор');
+  assert.ok(autoGroup, 'Автовыбор group must exist');
+  assert.strictEqual(autoGroup['exclude-filter'], undefined, 'Автовыбор must NOT have exclude-filter so failover to БС works');
 
   const foreignGroup = groups.find(g => g.name === '🌍 Зарубежный сервер');
   assert.deepStrictEqual(foreignGroup.proxies, ['♻️ Автовыбор', '⚡ Параллельно']);
@@ -110,7 +123,7 @@ async function testProxyGroups() {
   const abroadGroup = groups.find(g => g.name === '🇷🇺 Российский трафик');
   assert.ok(abroadGroup, 'Российский трафик must exist');
   assert.strictEqual(abroadGroup.hidden, undefined, 'Российский трафик must be visible');
-  assert.deepStrictEqual(abroadGroup.proxies, ['Без VPN (напрямую)', '🇷🇺 Российские серверы']);
+  assert.deepStrictEqual(abroadGroup.proxies, ['Без VPN (напрямую)', '🇷🇺 Российские серверы', '🌍 Зарубежный сервер']);
 
   console.log('ok - Proxy groups and sticky-sessions load-balance verified');
 }
@@ -307,6 +320,46 @@ async function testAwgSorting() {
   console.log('ok - AWG proxy identification verified');
 }
 
+async function testSortProxies() {
+  assert.strictEqual(build.isCdnProxy({ name: 'Beget_XHTTP', type: 'vless', network: 'xhttp' }), true);
+  assert.strictEqual(build.isCdnProxy({ name: 'NL_CDN', type: 'vless', network: 'tcp' }), true);
+  assert.strictEqual(build.isCdnProxy({ name: 'Beget_БС', type: 'vless', network: 'tcp' }), true);
+  assert.strictEqual(build.isCdnProxy({ name: 'RU-whitelist', type: 'vless', network: 'tcp' }), true);
+  assert.strictEqual(build.isCdnProxy({ name: 'NL_Hy2', type: 'hysteria2' }), false);
+  assert.strictEqual(build.isCdnProxy({ name: 'Finland_VLESS', type: 'vless', network: 'tcp' }), false);
+  assert.strictEqual(build.isCdnProxy({ name: 'abcdn1', type: 'vless', network: 'tcp' }), false);
+  assert.strictEqual(build.isCdnProxy(null), false);
+
+  const nodes = [
+    { name: 'Beget_XHTTP', type: 'vless', network: 'xhttp' },
+    { name: 'SE_AWG', type: 'wireguard' },
+    { name: 'NL_10G_CDN', type: 'vless', network: 'tcp' },
+    { name: 'DE_VLESS', type: 'vless', network: 'tcp' },
+    { name: 'FI_Hy2', type: 'hysteria2' },
+    { name: '0_pinned', type: 'vless', network: 'tcp' },
+    { name: 'NL_10G_Hy2', type: 'hysteria2' }
+  ];
+
+  const sortedNames = nodes.slice().sort(build.sortProxies).map(p => p.name);
+  assert.deepStrictEqual(sortedNames, [
+    '0_pinned',
+    'NL_10G_Hy2',
+    'FI_Hy2',
+    'DE_VLESS',
+    'SE_AWG',
+    'NL_10G_CDN',
+    'Beget_XHTTP'
+  ]);
+
+  const pinnedCdnTest = [
+    { name: 'NL_10G_Hy2', type: 'hysteria2' },
+    { name: '0_pinned_CDN', type: 'vless', network: 'xhttp' }
+  ].sort(build.sortProxies).map(p => p.name);
+  assert.deepStrictEqual(pinnedCdnTest, ['0_pinned_CDN', 'NL_10G_Hy2']);
+
+  console.log('ok - CDN detection and proxy ranking verified');
+}
+
 async function main() {
   await testDns();
   await testTun();
@@ -318,6 +371,7 @@ async function main() {
   await testIosDetection();
   await testUserTimer();
   await testAwgSorting();
+  await testSortProxies();
   console.log('build: all assertions passed');
 }
 
