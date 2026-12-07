@@ -27,11 +27,6 @@ payload:
 - DOMAIN-SUFFIX,zelenka.su
 - DOMAIN-SUFFIX,syntx.ai
 - DOMAIN-SUFFIX,kali.org
-# Omarchy / Pacman обновления
-- DOMAIN-SUFFIX,omarchy.org
-- DOMAIN-SUFFIX,stable-mirror.omarchy.org
-- DOMAIN-SUFFIX,pkgs.omarchy.org
-- DOMAIN-SUFFIX,repo.omarchy.org
 - DOMAIN-SUFFIX,kernel.org
 - DOMAIN-SUFFIX,canirun.ai
 
