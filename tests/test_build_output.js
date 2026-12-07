@@ -109,7 +109,7 @@ async function testProxyGroups() {
 
   const abroadGroup = groups.find(g => g.name === '🇷🇺 Российский трафик');
   assert.ok(abroadGroup, 'Российский трафик must exist');
-  assert.strictEqual(abroadGroup.hidden, true, 'Российский трафик must be hidden by default');
+  assert.strictEqual(abroadGroup.hidden, undefined, 'Российский трафик must be visible');
   assert.deepStrictEqual(abroadGroup.proxies, ['Без VPN (напрямую)', '🇷🇺 Российские серверы']);
 
   console.log('ok - Proxy groups and sticky-sessions load-balance verified');
@@ -168,6 +168,16 @@ async function testRules() {
   assert.ok(ruBlockedIdx < ruDirectIdx, 'ru-blocked must be checked BEFORE DOMAIN-SUFFIX,ru');
   assert.ok(xnDirectIdx > 0, 'DOMAIN-SUFFIX,xn--p1ai must exist');
   assert.strictEqual(rules.some(r => r.includes('DOMAIN-SUFFIX,рф')), false, 'Cyrillic .рф must be replaced with punycode');
+
+  const cgnatIdx = rules.indexOf('IP-CIDR,100.64.0.0/10,DIRECT,no-resolve');
+  const sshPortIdx = rules.indexOf('AND,((NETWORK,tcp),(DST-PORT,22)),🌐 Остальной трафик');
+  const sshProcIdx = rules.indexOf('PROCESS-NAME,ssh,🌐 Остальной трафик');
+  assert.ok(cgnatIdx > 0, 'CGNAT LAN rule must exist');
+  assert.ok(sshPortIdx > cgnatIdx, 'SSH port 22 rule must follow LAN CIDR DIRECT rules and route via 🌐 Остальной трафик');
+  assert.ok(sshProcIdx > cgnatIdx, 'SSH process rule must follow LAN CIDR DIRECT rules and route via 🌐 Остальной трафик');
+  assert.ok(rules.includes('RULE-SET,ru_apps,🇷🇺 Российский трафик'), 'ru_apps must route via 🇷🇺 Российский трафик');
+  assert.ok(rules.includes('RULE-SET,torrent-clients,DIRECT'), 'torrent-clients must stay DIRECT');
+  assert.ok(rules.includes('PROCESS-NAME-REGEX,(?i).*torrent.*,DIRECT'), 'torrent process regex must stay DIRECT');
 
   // IP rules at the bottom
   assert.ok(rknAsnIdx > ruDirectIdx, 'rknasnblock must be below domain rules');

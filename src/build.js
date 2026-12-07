@@ -539,7 +539,6 @@ function buildProxyGroups() {
     {
       name: '🇷🇺 Российский трафик',
       type: 'select',
-      hidden: true,
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Russia.png',
       proxies: ['Без VPN (напрямую)', '🇷🇺 Российские серверы']
     },
@@ -872,8 +871,8 @@ function buildRules(options = {}) {
     'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
     'IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
     'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve',
-    'AND,((NETWORK,tcp),(DST-PORT,22)),DIRECT',
-    'PROCESS-NAME,ssh,DIRECT',
+    'AND,((NETWORK,tcp),(DST-PORT,22)),🌐 Остальной трафик',
+    'PROCESS-NAME,ssh,🌐 Остальной трафик',
 
     // 2. Пользовательские кастомные правила (наивысший приоритет!)
     'RULE-SET,my-rules,📋 My Rules',
@@ -883,7 +882,7 @@ function buildRules(options = {}) {
     'PROCESS-NAME-REGEX,(?i).*torrent.*,DIRECT',
     'AND,((RULE-SET,games-direct),(RULE-SET,rknasnblock,no-resolve)),🌍 Зарубежный сервер',
     'RULE-SET,games-direct,🎮 Игры (DIRECT)',
-    'RULE-SET,ru_apps,DIRECT',
+    'RULE-SET,ru_apps,🇷🇺 Российский трафик',
 
     // 4. Реклама
     adblockRule,
