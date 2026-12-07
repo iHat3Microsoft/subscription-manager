@@ -366,9 +366,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 300,
-      timeout: 4000,
-      'max-failed-times': 3,
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
       use: ['foreign_servers']
     },
     {
@@ -377,9 +377,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 300,
-      timeout: 4000,
-      'max-failed-times': 3,
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
       use: ['ru_servers']
     },
     {
@@ -388,9 +388,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 300,
-      timeout: 4000,
-      'max-failed-times': 3,
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
       proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор']
     },
     {
@@ -400,9 +400,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 300,
-      timeout: 4000,
-      'max-failed-times': 3,
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
       use: ['foreign_servers']
     }
   ];
