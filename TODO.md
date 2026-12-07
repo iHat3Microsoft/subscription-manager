@@ -59,9 +59,8 @@
   2. Посадить на статику (один конкретный сервер) — нет переключений, но нет отказоустойчивости.
   3. Оставить как есть, но понимать что это следствие fallback-переключений, а не баг телеги.
 
-### fake-ip-filter для Telegram
-- Сейчас `fake-ip-filter: ['+.telegram.org', '+.t.me']` заставляет телегу резолвиться реальным DNS, IP кэшируется на клиенте. При переключении сети / смене сервера кэш устаревает → соединение рвётся на несколько секунд.
-- Вариант: убрать `+.telegram.org` и `+.t.me` из fake-ip-filter → пусть mihomo сам управляет IP телеги через fake-ip. Минус — возможные артефакты с push-уведомлениями на iOS.
+### ~~`fake-ip-filter` для Telegram~~ [ВЫПОЛНЕНО]
+- `+.telegram.org` и `+.t.me` удалены из `fake-ip-filter` (коммит `8e32673`) — Telegram резолвится через `fake-ip`.
 
 ### DoH через 8.8.8.8 / cloudflare-dns.com
 - Сейчас `nameserver: ['https://8.8.8.8/dns-query', 'https://cloudflare-dns.com/dns-query']`.
@@ -71,9 +70,8 @@
   - **B.** DoT: `nameserver: ['tls://8.8.8.8:853', 'tls://1.1.1.1:853']`.
   - **C.** Резолв только DNS-серверами Amnezia (которые зашиты в ключах, `172.x.x.254`). Нельзя ставить в `nameserver` напрямую — эти адреса недостижимы ДО поднятия туннеля; но можно через `nameserver-policy` после поднятия. Сложно, не для минимальной правки.
 
-### `tcp-concurrent: true` на мобильных
-- Опция открывает параллельные TCP-соединения к одному хосту. На мобильных сетях при переключении сот / Wi-Fi↔LTE Established-сессии могут рваться.
-- Вариант: отключить (убрать строку) как эксперимент — измерить, стало ли стабильнее.
+### ~~`tcp-concurrent: true` на мобильных~~ [ВЫПОЛНЕНО]
+- Отключено глобально (`'tcp-concurrent': false` в `src/build.js`) — снижает паразитные параллельные TCP-рукопожатия на мобильных сетях и при работе с multi-IP CDN.
 
 ### Объединить WhatsApp + Instagram + Facebook → один селектор «Meta»
 - Сейчас 3 отдельных proxy-group (`📞 WhatsApp`, `📸 Instagram & Threads`, `👥 Facebook`) и 4 rule-provider (`geosite-instagram`, `geosite-facebook`, `geosite-meta`, `whatsapp-domains`, `facebook-ips`).
@@ -803,6 +801,13 @@ rule-provider с `PROCESS-NAME` для Windows/Linux/macOS exe
   - На порту 80 перехватывать запросы к `^/(configs|providers)/` и отдавать `return 444` (мгновенный сброс TCP без ответа) с записью в отдельный лог `http_token_leaks.log`.
   - Обязательно сохранять `proxy_pass http://127.0.0.1:8080;` для `location ^~ /.well-known/acme-challenge/`, чтобы не ломался выпуск/продление сертификатов Let's Encrypt в Angie.
   - Все остальные обычные запросы (корень) редиректить `301 https://$host$request_uri`.
+
+### [ANDROID-CMFA] Ограничения Clash Meta for Android (`allowBypass`, `allowIpv6`, `tun`)
+- **Проверено по исходникам `MetaCubeX/ClashMetaForAndroid`** (`core/src/main/golang/native/config/process.go`, `TunService.kt`, `ServiceStore.kt`):
+  - При загрузке профиля CMFA принудительно сбрасывает YAML-секцию `tun:` (`cfg.Tun.Enable = false`, `AutoRoute = false`, `AutoDetectInterface = false`).
+  - Флаги `allowBypass` (по умолчанию `true`) и `allowIpv6` (по умолчанию `false`) хранятся исключительно в настройках приложения (`ServiceStore`) и передаются напрямую в Android `VpnService.Builder` — задать или переопределить их из YAML-подписки невозможно.
+  - `tun.exclude-package` CMFA также не применяет на уровне ядра (разделение трафика там работает через `RULE-SET,ru_apps,DIRECT`/`🇷🇺 Российский трафик` либо ручной Access Control).
+- **Статус:** По решению владельца `templates/sub.html` оставлен без изменений; если понадобится гарантировать отключение обхода и перехват/блок IPv6 у новых пользователей Android, параметры задаются вручную в `Настройки → Сеть` в CMFA (или пересмотром рекомендации в пользу клиента с нужными дефолтами).
 
 ---
 
