@@ -406,9 +406,15 @@ for u in "${USERS[@]}"; do
 
     echo "    $u -> $remote_dst"
 
-    ssh_nether "set -e; mkdir -p $(sq "$remote_dir"); test ! -e $(sq "$remote_dst")"
-    ssh_nether "set -e; umask 077; cat > $(sq "$remote_tmp")" < "$conf"
-    ssh_nether "set -e; test ! -e $(sq "$remote_dst"); mv $(sq "$remote_tmp") $(sq "$remote_dst")"
+    if [[ "$FORCE" -eq 1 ]]; then
+        ssh_nether "set -e; mkdir -p $(sq "$remote_dir")"
+        ssh_nether "set -e; umask 077; cat > $(sq "$remote_tmp")" < "$conf"
+        ssh_nether "set -e; mv -f $(sq "$remote_tmp") $(sq "$remote_dst")"
+    else
+        ssh_nether "set -e; mkdir -p $(sq "$remote_dir"); test ! -e $(sq "$remote_dst")"
+        ssh_nether "set -e; umask 077; cat > $(sq "$remote_tmp")" < "$conf"
+        ssh_nether "set -e; test ! -e $(sq "$remote_dst"); mv $(sq "$remote_tmp") $(sq "$remote_dst")"
+    fi
 done
 
 echo

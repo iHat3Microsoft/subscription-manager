@@ -28,6 +28,7 @@ ENDPOINT_HOST_OVERRIDE=""
 FORCE=0
 SKIP_EXISTING=0
 DRY_RUN=0
+ALLOW_PASSWORD_OVERWRITE=0
 
 usage() {
     cat <<EOF
@@ -42,21 +43,22 @@ Examples:
   $SCRIPT_NAME --hy2-port 8443 --insecure vds user1
 
 Options:
-  -i, --identity PATH       SSH private key
-  -p, --port PORT           SSH port
-  --password                Use sshpass with SSHPASS env var
-  --out-dir DIR             Local output dir, default: ./out_keys
-  --hy2-port PORT           Hysteria listen UDP port, default: 443
-  --domain DOMAIN           Domain name for TLS/ACME
-  --email EMAIL             Email address for ACME (Let's Encrypt)
-  --sni SNI                 SNI override in client links
-  --insecure                Force insecure=1 (skip cert verify)
-  --endpoint HOST:PORT      Override final client endpoint
-  --endpoint-host HOST      Override endpoint host, port from --hy2-port
-  --skip-existing           Skip users whose local output already exists
-  --force                   Overwrite existing credentials/output files
-  --dry-run                 Preview what would be done without making changes
-  -h, --help                Show this help
+  -i, --identity PATH         SSH private key
+  -p, --port PORT             SSH port
+  --password                  Use sshpass with SSHPASS env var
+  --out-dir DIR               Local output dir, default: ./out_keys
+  --hy2-port PORT             Hysteria listen UDP port, default: 443
+  --domain DOMAIN             Domain name for TLS/ACME
+  --email EMAIL               Email address for ACME (Let's Encrypt)
+  --sni SNI                   SNI override in client links
+  --insecure                  Force insecure=1 (skip cert verify)
+  --endpoint HOST:PORT        Override final client endpoint
+  --endpoint-host HOST        Override endpoint host, port from --hy2-port
+  --skip-existing             Skip users whose local output already exists
+  --force                     Overwrite existing credentials/output files
+  --allow-password-overwrite  Allow overwriting auth.type password/command config
+  --dry-run                   Preview what would be done without making changes
+  -h, --help                  Show this help
 EOF
 }
 
@@ -88,6 +90,8 @@ while [[ $# -gt 0 ]]; do
             SKIP_EXISTING=1; shift ;;
         --force)
             FORCE=1; shift ;;
+        --allow-password-overwrite)
+            ALLOW_PASSWORD_OVERWRITE=1; shift ;;
         --dry-run)
             DRY_RUN=1; shift ;;
         -h|--help)
@@ -242,6 +246,61 @@ sq() {
     printf "'"
 }
 
+hy2_detect_auth_type() {
+    python3 -c '
+import re
+import sys
+
+def strip_scalar(val):
+    val = val.strip()
+    if not val:
+        return ""
+    sq_ch = "\x27"
+    if val[0] in ("\"", sq_ch):
+        q = val[0]
+        out = []
+        i = 1
+        while i < len(val):
+            ch = val[i]
+            if q == "\"" and ch == "\\" and i + 1 < len(val):
+                out.append(val[i + 1])
+                i += 2
+            elif q == sq_ch and ch == sq_ch and i + 1 < len(val) and val[i + 1] == sq_ch:
+                out.append(sq_ch)
+                i += 2
+            elif ch == q:
+                return "".join(out)
+            else:
+                out.append(ch)
+                i += 1
+        return "".join(out)
+    m = re.match(r"^(.*?)(?:\s+#.*)?$", val)
+    return m.group(1).strip() if m else val
+
+in_auth = False
+child_indent = None
+for line in sys.stdin:
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    indent = len(line) - len(line.lstrip(" "))
+    if indent == 0:
+        if in_auth:
+            break
+        if re.match(r"^auth\s*:", line):
+            in_auth = True
+        continue
+    if in_auth:
+        if child_indent is None:
+            child_indent = indent
+        if indent == child_indent:
+            m = re.match(r"^\s*type\s*:(.*)$", line)
+            if m:
+                print(strip_scalar(m.group(1)).lower() or "unknown")
+                sys.exit(0)
+print("none")
+'
+}
+
 echo "[*] Target: $TARGET"
 echo "[*] Users: ${USERS[*]}"
 
@@ -324,6 +383,23 @@ fi
 
 # Authenticate sudo upfront (ask password once; all subsequent ssh_sudo use it)
 sudo_init
+
+# Overwrite safety guard: never wipe password/command auth without --allow-password-overwrite
+EXISTING_CONFIG_TMP="$TMPDIR/remote_existing_config.yaml"
+if ssh_sudo "test -f /etc/hysteria/config.yaml"; then
+    ssh_sudo "cat /etc/hysteria/config.yaml" > "$EXISTING_CONFIG_TMP"
+    EXISTING_AUTH_TYPE="$(hy2_detect_auth_type < "$EXISTING_CONFIG_TMP" | tr -d '\r\n')"
+    if [[ "$EXISTING_AUTH_TYPE" == "password" || "$EXISTING_AUTH_TYPE" == "command" ]]; then
+        if [[ "$ALLOW_PASSWORD_OVERWRITE" -ne 1 ]]; then
+            echo "[!] Refusing to overwrite /etc/hysteria/config.yaml on $TARGET: existing auth.type is '$EXISTING_AUTH_TYPE'." >&2
+            echo "    Overwriting this config would break existing clients or interrupt an active zero-downtime migration." >&2
+            echo "    Run ./migrate_hy2_auth.sh phase1 $TARGET to migrate safely," >&2
+            echo "    or pass --allow-password-overwrite intentionally to replace it." >&2
+            exit 1
+        fi
+        echo "[!] Warning: --allow-password-overwrite set; replacing existing auth.type='$EXISTING_AUTH_TYPE' config."
+    fi
+fi
 
 # Step 1: Check if hysteria is installed on remote
 echo "[*] Checking Hysteria 2 installation on remote..."

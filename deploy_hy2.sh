@@ -20,6 +20,7 @@ DOMAIN=""
 EMAIL=""
 HY2_PORT="443"
 INSECURE=0
+ALLOW_PASSWORD_OVERWRITE=0
 IDENTITY=""
 SSH_PORT=""
 USE_SSHPASS=0
@@ -36,14 +37,15 @@ Examples:
   $SCRIPT_NAME --domain deb.uvx.lol --email admin@deb.uvx.lol sweden
 
 Options:
-  --domain DOMAIN           Domain name for TLS/ACME (e.g. deb.uvx.lol)
-  --email EMAIL             Email for Let's Encrypt ACME
-  --port PORT               Hysteria listen UDP port, default: 443
-  --insecure                Force self-signed certificate (skip ACME)
-  -i, --identity PATH       SSH private key
-  -p, --ssh-port PORT       SSH port
-  --password                Use sshpass with SSHPASS env var
-  -h, --help                Show this help
+  --domain DOMAIN             Domain name for TLS/ACME (e.g. deb.uvx.lol)
+  --email EMAIL               Email for Let's Encrypt ACME
+  --port PORT                 Hysteria listen UDP port, default: 443
+  --insecure                  Force self-signed certificate (skip ACME)
+  --allow-password-overwrite  Allow overwriting auth.type password/command config
+  -i, --identity PATH         SSH private key
+  -p, --ssh-port PORT         SSH port
+  --password                  Use sshpass with SSHPASS env var
+  -h, --help                  Show this help
 EOF
 }
 
@@ -57,6 +59,8 @@ while [[ $# -gt 0 ]]; do
             HY2_PORT="${2:?missing port}"; shift 2 ;;
         --insecure)
             INSECURE=1; shift ;;
+        --allow-password-overwrite)
+            ALLOW_PASSWORD_OVERWRITE=1; shift ;;
         -i|--identity)
             IDENTITY="${2:?missing identity path}"; shift 2 ;;
         -p|--ssh-port)
@@ -240,6 +244,61 @@ sq() {
     printf "'"
 }
 
+hy2_detect_auth_type() {
+    python3 -c '
+import re
+import sys
+
+def strip_scalar(val):
+    val = val.strip()
+    if not val:
+        return ""
+    sq_ch = "\x27"
+    if val[0] in ("\"", sq_ch):
+        q = val[0]
+        out = []
+        i = 1
+        while i < len(val):
+            ch = val[i]
+            if q == "\"" and ch == "\\" and i + 1 < len(val):
+                out.append(val[i + 1])
+                i += 2
+            elif q == sq_ch and ch == sq_ch and i + 1 < len(val) and val[i + 1] == sq_ch:
+                out.append(sq_ch)
+                i += 2
+            elif ch == q:
+                return "".join(out)
+            else:
+                out.append(ch)
+                i += 1
+        return "".join(out)
+    m = re.match(r"^(.*?)(?:\s+#.*)?$", val)
+    return m.group(1).strip() if m else val
+
+in_auth = False
+child_indent = None
+for line in sys.stdin:
+    if not line.strip() or line.lstrip().startswith("#"):
+        continue
+    indent = len(line) - len(line.lstrip(" "))
+    if indent == 0:
+        if in_auth:
+            break
+        if re.match(r"^auth\s*:", line):
+            in_auth = True
+        continue
+    if in_auth:
+        if child_indent is None:
+            child_indent = indent
+        if indent == child_indent:
+            m = re.match(r"^\s*type\s*:(.*)$", line)
+            if m:
+                print(strip_scalar(m.group(1)).lower() or "unknown")
+                sys.exit(0)
+print("none")
+'
+}
+
 echo "[*] Connecting to $TARGET..."
 CHECK_CONN=$(ssh_remote "echo ok" 2>&1) || {
     echo "[!] Failed to connect to $TARGET via SSH." >&2
@@ -248,6 +307,23 @@ CHECK_CONN=$(ssh_remote "echo ok" 2>&1) || {
 }
 
 sudo_init
+
+# Overwrite safety guard: never wipe password/command auth without --allow-password-overwrite
+EXISTING_CONFIG_TMP="$TMPDIR/remote_existing_config.yaml"
+if ssh_sudo "test -f /etc/hysteria/config.yaml"; then
+    ssh_sudo "cat /etc/hysteria/config.yaml" > "$EXISTING_CONFIG_TMP"
+    EXISTING_AUTH_TYPE="$(hy2_detect_auth_type < "$EXISTING_CONFIG_TMP" | tr -d '\r\n')"
+    if [[ "$EXISTING_AUTH_TYPE" == "password" || "$EXISTING_AUTH_TYPE" == "command" ]]; then
+        if [[ "$ALLOW_PASSWORD_OVERWRITE" -ne 1 ]]; then
+            echo "[!] Refusing to overwrite /etc/hysteria/config.yaml on $TARGET: existing auth.type is '$EXISTING_AUTH_TYPE'." >&2
+            echo "    Overwriting this config would break existing clients or interrupt an active zero-downtime migration." >&2
+            echo "    Run ./migrate_hy2_auth.sh phase1 $TARGET to migrate safely," >&2
+            echo "    or pass --allow-password-overwrite intentionally to replace it." >&2
+            exit 1
+        fi
+        echo "[!] Warning: --allow-password-overwrite set; replacing existing auth.type='$EXISTING_AUTH_TYPE' config."
+    fi
+fi
 
 # 1. Install Hysteria 2 if not installed
 echo "[*] Checking if Hysteria 2 is installed on $TARGET..."
