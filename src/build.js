@@ -262,7 +262,6 @@ const SYSTEM_EXCLUDE_PACKAGES = [
 ];
 
 function buildTun(excludePackages, options = {}) {
-  const isExp = Boolean(options.experimental);
   const isIos = Boolean(options.ios);
   const routeExclude = [
     '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
@@ -359,12 +358,7 @@ function buildProxyProviders(ruProviderUrl, foreignProviderUrl) {
   };
 }
 
-function buildProxyGroups(options = {}) {
-  const isExp = Boolean(options.experimental);
-  const foreignProxies = isExp
-    ? ['♻️ Автовыбор', '⚡ Параллельно']
-    : ['♻️ Автовыбор'];
-
+function buildProxyGroups() {
   const groups = [
     {
       name: '♻️ Автовыбор',
@@ -398,11 +392,8 @@ function buildProxyGroups(options = {}) {
       timeout: 4000,
       'max-failed-times': 3,
       proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор']
-    }
-  ];
-
-  if (isExp) {
-    groups.push({
+    },
+    {
       name: '⚡ Параллельно',
       type: 'load-balance',
       strategy: 'sticky-sessions',
@@ -413,15 +404,15 @@ function buildProxyGroups(options = {}) {
       timeout: 4000,
       'max-failed-times': 3,
       use: ['foreign_servers']
-    });
-  }
+    }
+  ];
 
   groups.push(
     {
       name: '🌍 Зарубежный сервер',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Global.png',
-      proxies: foreignProxies,
+      proxies: ['♻️ Автовыбор', '⚡ Параллельно'],
       use: ['foreign_servers']
     },
     {
@@ -1000,29 +991,7 @@ async function collectProxiesFromDir(dir) {
   return proxies;
 }
 
-const BUILD_MODE_FILE = path.join(DATA_DIR, '.build-mode.json');
 const TEST_USER = process.env.TEST_USER || 'Me';
-
-function getStoredBuildMode() {
-  if (fs.existsSync(BUILD_MODE_FILE)) {
-    try {
-      const data = JSON.parse(fs.readFileSync(BUILD_MODE_FILE, 'utf8'));
-      if (data && data.mode) return data.mode;
-    } catch {
-      // ignore
-    }
-  }
-  return 'stable';
-}
-
-function setStoredBuildMode(mode) {
-  try {
-    fs.mkdirSync(path.dirname(BUILD_MODE_FILE), { recursive: true });
-    fs.writeFileSync(BUILD_MODE_FILE, JSON.stringify({ mode, updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
-  } catch (e) {
-    console.warn(`[warn] failed to save build mode: ${e.message}`);
-  }
-}
 
 function isTestTarget(user, allUsers) {
   if (user === TEST_USER) return true;
@@ -1214,22 +1183,12 @@ async function buildAll(overrideArg) {
   }
 
   const rawArg = (overrideArg !== undefined ? overrideArg : (process.argv[2] || '')).toLowerCase().trim();
-  let mode = getStoredBuildMode();
+  const isTestRun = rawArg === 'test';
 
-  if (rawArg === 'test') {
-    mode = 'test';
-    setStoredBuildMode('test');
-    console.log('[mode] Build mode switched to: TEST (test profile gets experimental config)');
-  } else if (rawArg === 'revert') {
-    mode = 'stable';
-    setStoredBuildMode('stable');
-    console.log('[mode] Build mode switched to: REVERT/STABLE (all profiles reverted to stable config)');
-  } else if (rawArg === 'promote') {
-    mode = 'promoted';
-    setStoredBuildMode('promoted');
-    console.log('[mode] Build mode switched to: PROMOTED (all profiles promoted to experimental config)');
+  if (isTestRun) {
+    console.log(`[mode] Test build: rebuilding ONLY test user (${TEST_USER})`);
   } else {
-    console.log(`[mode] Running in active build mode: ${mode.toUpperCase()}`);
+    console.log('[mode] Full build: rebuilding all users');
   }
 
   // Загружаем список RU-пакетов (legiz) один раз для всех юзеров
@@ -1245,7 +1204,7 @@ async function buildAll(overrideArg) {
   const users = fs.readdirSync(DATA_DIR).filter(f => fs.statSync(path.join(DATA_DIR, f)).isDirectory());
 
   let usersToProcess = users;
-  if (rawArg === 'test') {
+  if (isTestRun) {
     const targets = users.filter(u => isTestTarget(u, users));
     if (targets.length > 0) {
       usersToProcess = targets;
@@ -1359,18 +1318,10 @@ async function buildAll(overrideArg) {
     fs.writeFileSync(ruPath, yaml.dump({ proxies: ruProxies }, { indent: 2, lineWidth: -1 }));
     fs.writeFileSync(foreignPath, yaml.dump({ proxies: foreignProxies }, { indent: 2, lineWidth: -1 }));
 
-    const isTest = isTestTarget(user, users);
-    let isUserExp = false;
-    if (mode === 'promoted') {
-      isUserExp = true;
-    } else if (mode === 'test') {
-      isUserExp = isTest;
-    }
-
     const isIos = isIosUser(userDir);
     const userPackages = isIos ? [] : ruPackages;
     const adblockMode = getAdblockPreference(userDir, isIos);
-    const userOptions = { experimental: isUserExp, ios: isIos, adblock: adblockMode };
+    const userOptions = { ios: isIos, adblock: adblockMode };
 
     // Write Master Config
     const rawMaster = generateConfig(
@@ -1387,32 +1338,10 @@ async function buildAll(overrideArg) {
     const subInfo = parseUserTimer(userDir);
     if (subInfo) {
       subInfoMap[`~*/configs/${token}$`] = subInfo;
-      if (isTest) {
-        subInfoMap[`~*/configs/${token}_stable$`] = subInfo;
-      }
     }
 
-    if (isTest) {
-      // Для тестера генерируем стабильную версию (${token}_stable) как подушку безопасности
-      const rawStable = generateConfig(
-        user,
-        `${BASE_URL}/providers/${token}_ru.yaml`,
-        `${BASE_URL}/providers/${token}_foreign.yaml`,
-        userPackages,
-        { experimental: false, ios: isIos, adblock: adblockMode }
-      );
-      rawStable['profile-name'] = `${process.env.PROFILE_NAME || 'Subscription Manager'} (Stable)`;
-      const stableConfig = applyCustomConfig(rawStable, userDir, user);
-      const stableConfigPath = path.join(CONFIGS_DIR, `${token}_stable`);
-      fs.writeFileSync(stableConfigPath, yaml.dump(stableConfig, { indent: 2, lineWidth: -1 }));
-
-      console.log(`[Success] Generated configs for TEST user: ${user}${isIos ? ' [iOS]' : ''} [adblock: ${adblockMode}]`);
-      console.log(`  -> Main Link:   ${BASE_URL}/configs/${token} [${isUserExp ? 'EXPERIMENTAL' : 'STABLE'}]`);
-      console.log(`  -> Stable Link: ${BASE_URL}/configs/${token}_stable [STABLE FALLBACK]`);
-    } else {
-      console.log(`[Success] Generated configs for user: ${user}${isIos ? ' [iOS]' : ''} [adblock: ${adblockMode}]`);
-      console.log(`  -> Subscription Link: ${BASE_URL}/configs/${token} [${isUserExp ? 'EXPERIMENTAL' : 'STABLE'}]`);
-    }
+    console.log(`[Success] Generated configs for user: ${user}${isIos ? ' [iOS]' : ''} [adblock: ${adblockMode}]`);
+    console.log(`  -> Subscription Link: ${BASE_URL}/configs/${token}`);
   }
 
   const subInfoMapPath = path.join(DATA_DIR, '.sub_info.map');
@@ -1421,7 +1350,7 @@ async function buildAll(overrideArg) {
     try { fs.unlinkSync(legacyMapPath); } catch {}
   }
   let finalSubInfo = {};
-  if (rawArg === 'test' && fs.existsSync(subInfoMapPath)) {
+  if (isTestRun && fs.existsSync(subInfoMapPath)) {
     for (const line of fs.readFileSync(subInfoMapPath, 'utf8').split('\n')) {
       const m = line.trim().match(/^(\S+)\s+"([^"]+)";/);
       if (m) finalSubInfo[m[1]] = m[2];
@@ -1448,8 +1377,6 @@ module.exports = {
   buildRuleProviders,
   buildRules,
   generateConfig,
-  getStoredBuildMode,
-  setStoredBuildMode,
   isIosUser,
   getAdblockPreference,
   parseUserTimer,
