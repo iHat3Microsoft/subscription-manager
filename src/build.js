@@ -748,6 +748,14 @@ function buildRuleProviders(options = {}) {
       path: './rule-sets/google-gemini.mrs',
       interval: 86400
     },
+    'google-deepmind': {
+      behavior: 'domain',
+      type: 'http',
+      format: 'mrs',
+      url: 'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/google-deepmind.mrs',
+      path: './rule-sets/google-deepmind.mrs',
+      interval: 86400
+    },
     'geosite-anthropic': {
       behavior: 'domain',
       type: 'http',
@@ -903,7 +911,7 @@ function buildRules(options = {}) {
     'RULE-SET,geosite-tiktok,🎵 TikTok',
     'RULE-SET,geosite-soundcloud,🎵 Spotify / SoundCloud',
     'RULE-SET,geosite-spotify,🎵 Spotify / SoundCloud',
-    'OR,((RULE-SET,geosite-openai),(RULE-SET,google-gemini),(RULE-SET,geosite-anthropic),(DOMAIN-SUFFIX,grok.com),(DOMAIN-SUFFIX,x.ai),(DOMAIN-SUFFIX,appcenter.ms),(DOMAIN-SUFFIX,copilot.microsoft.com),(PROCESS-NAME-REGEX,(?i).*(chatgpt|claude|copilot|gemini|cursor|windsurf|cline|antigravity|opencode).*),(PROCESS-NAME,opencode),(PROCESS-NAME,com.openai.chatgpt),(PROCESS-NAME,com.anthropic.claude),(PROCESS-NAME,com.microsoft.copilot),(PROCESS-NAME,ai.perplexity.app.android)),🤖 AI (Нейронки)',
+    'OR,((RULE-SET,geosite-openai),(RULE-SET,google-gemini),(RULE-SET,google-deepmind),(RULE-SET,geosite-anthropic),(DOMAIN-SUFFIX,grok.com),(DOMAIN-SUFFIX,x.ai),(DOMAIN-SUFFIX,appcenter.ms),(DOMAIN-SUFFIX,copilot.microsoft.com),(PROCESS-NAME-REGEX,(?i).*(chatgpt|claude|copilot|gemini|cursor|windsurf|cline|antigravity|opencode).*),(PROCESS-NAME,opencode),(PROCESS-NAME,com.openai.chatgpt),(PROCESS-NAME,com.anthropic.claude),(PROCESS-NAME,com.microsoft.copilot),(PROCESS-NAME,ai.perplexity.app.android)),🤖 AI (Нейронки)',
     'RULE-SET,geosite-supercell,👾 Brawl Stars',
     'RULE-SET,category-porn,🔞 18+',
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',

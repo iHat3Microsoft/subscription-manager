@@ -139,6 +139,14 @@ async function testRuleProviders() {
   assert.strictEqual(defaultProviders['geosite-tiktok'].path, './rule-sets/tiktok.mrs');
   assert.strictEqual(defaultProviders['geosite-soundcloud'].format, 'mrs');
   assert.strictEqual(defaultProviders['geosite-spotify'].format, 'mrs');
+  assert.ok(defaultProviders['google-deepmind'], 'google-deepmind rule provider must exist');
+  assert.strictEqual(defaultProviders['google-deepmind'].format, 'mrs');
+  assert.strictEqual(defaultProviders['google-deepmind'].behavior, 'domain');
+  assert.strictEqual(defaultProviders['google-deepmind'].path, './rule-sets/google-deepmind.mrs');
+  assert.strictEqual(
+    defaultProviders['google-deepmind'].url,
+    'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/google-deepmind.mrs'
+  );
 
   console.log('ok - Rule providers verified (default oisd_small, opt-in oisd_big, ru-blocked text format, geosite-tiktok mrs)');
 }
@@ -196,6 +204,7 @@ async function testRules() {
   assert.ok(fbRule.includes('geosite-meta'), 'Facebook must use geosite-meta');
 
   const aiRule = rules.find(r => r.includes('🤖 AI (Нейронки)'));
+  assert.ok(aiRule.includes('(RULE-SET,google-deepmind)'), 'AI rule must include google-deepmind MRS');
   assert.strictEqual(aiRule.includes('DOMAIN-KEYWORD,grok'), false, 'broad grok keyword must be removed');
   assert.strictEqual(aiRule.includes('DOMAIN-KEYWORD,copilot'), false, 'broad copilot keyword must be removed');
   assert.ok(aiRule.includes('DOMAIN-SUFFIX,grok.com'), 'exact grok.com suffix must remain');
