@@ -63,6 +63,165 @@ assert_eq "gen_hy2.sh sq escapes quote" "'it'\\''s'" "$(sq "it's")"
 eval "$(extract_fn deploy_hy2.sh sq)"
 assert_eq "deploy_hy2.sh sq escapes quote" "'it'\\''s'" "$(sq "it's")"
 
+# --- bash -n syntax checks ---------------------------------------------------
+for script in migrate_hy2_auth.sh deploy_hy2.sh gen_hy2.sh sub_hy2.sh; do
+    if bash -n "$script"; then
+        echo "ok   - bash -n $script"
+    else
+        echo "FAIL - bash -n $script"
+        FAILS=$((FAILS + 1))
+    fi
+done
+
+# --- migrate_hy2_auth.sh: sq() -----------------------------------------------
+eval "$(extract_fn migrate_hy2_auth.sh sq)"
+assert_eq "migrate_hy2_auth.sh sq escapes quote" "'it'\\''s'" "$(sq "it's")"
+
+# --- migrate_hy2_auth.sh: hy2_render_auth_script() ---------------------------
+TEST_TMP="$(mktemp -d)"
+trap 'rm -rf "$TEST_TMP"' EXIT
+
+eval "$(extract_fn migrate_hy2_auth.sh hy2_render_auth_script)"
+AUTH_SCRIPT="$TEST_TMP/auth.sh"
+hy2_render_auth_script > "$AUTH_SCRIPT"
+chmod 700 "$AUTH_SCRIPT"
+
+printf 'legacy_secret_pass\r\n' > "$TEST_TMP/legacy_password"
+cat > "$TEST_TMP/users.db" <<'EOF'
+# comment line
+alice:secret123
+Bob:sec:ret#1
+EOF
+
+assert_auth_ok() { # assert_auth_ok <desc> <auth_str> <expected_user>
+    local out rc=0
+    out="$(HY2_LEGACY_FILE="$TEST_TMP/legacy_password" HY2_USERS_DB="$TEST_TMP/users.db" /bin/sh "$AUTH_SCRIPT" "1.2.3.4:5555" "$2" "0")" || rc=$?
+    assert_eq "$1 (exit 0)" "0" "$rc"
+    assert_eq "$1 (stdout)" "$3" "$out"
+}
+
+assert_auth_fail() { # assert_auth_fail <desc> <auth_str>
+    local rc=0
+    HY2_LEGACY_FILE="$TEST_TMP/legacy_password" HY2_USERS_DB="$TEST_TMP/users.db" /bin/sh "$AUTH_SCRIPT" "1.2.3.4:5555" "$2" "0" >/dev/null 2>&1 || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+        echo "ok   - $1 (rejected, rc=$rc)"
+    else
+        echo "FAIL - $1: expected non-zero exit, got 0"
+        FAILS=$((FAILS + 1))
+    fi
+}
+
+assert_auth_ok   "auth.sh accepts legacy password (CRLF trimmed)" "legacy_secret_pass" "legacy"
+assert_auth_ok   "auth.sh accepts valid alice:secret123"           "alice:secret123"    "alice"
+assert_auth_ok   "auth.sh accepts mixed-case ALICE:secret123"      "ALICE:secret123"    "alice"
+assert_auth_ok   "auth.sh accepts colon in pass & lowers user"     "bob:sec:ret#1"      "bob"
+assert_auth_fail "auth.sh rejects wrong password"                  "alice:wrong"
+assert_auth_fail "auth.sh rejects colon-less bogus string"         "badlegacy"
+assert_auth_fail "auth.sh rejects empty auth"                      ""
+
+rm -f "$TEST_TMP/legacy_password"
+assert_auth_fail "auth.sh rejects legacy after legacy file removed" "legacy_secret_pass"
+assert_auth_ok   "auth.sh still accepts user:pass without legacy file" "alice:secret123" "alice"
+
+# --- migrate_hy2_auth.sh: hy2_patch_config() ---------------------------------
+eval "$(extract_fn migrate_hy2_auth.sh hy2_patch_config)"
+
+cat > "$TEST_TMP/hy2_fixture.yaml" <<'EOF'
+acme:
+  domains:
+    - mirror.domain.lol
+  email: gmail
+
+auth:
+  type: password
+  password: tuta_password
+
+masquerade:
+  type: proxy
+  proxy:
+    url: https://domain.lol
+    rewriteHost: true
+EOF
+
+hy2_patch_config command /etc/hysteria/auth.sh 127.0.0.1:9999 my_stats_secret < "$TEST_TMP/hy2_fixture.yaml" > "$TEST_TMP/hy2_phase1.yaml"
+
+assert_eq "patch command replaces auth.type" "1" "$(grep -c '^  type: command$' "$TEST_TMP/hy2_phase1.yaml")"
+assert_eq "patch command sets command path" "1" "$(grep -c '^  command: /etc/hysteria/auth.sh$' "$TEST_TMP/hy2_phase1.yaml")"
+assert_eq "patch command removes legacy password" "0" "$(grep -c 'tuta_password' "$TEST_TMP/hy2_phase1.yaml")"
+assert_eq "patch command preserves acme domain" "1" "$(grep -c 'mirror.domain.lol' "$TEST_TMP/hy2_phase1.yaml")"
+assert_eq "patch command preserves masquerade url" "1" "$(grep -c 'https://domain.lol' "$TEST_TMP/hy2_phase1.yaml")"
+assert_eq "patch command adds trafficStats" "1" "$(grep -c '^trafficStats:$' "$TEST_TMP/hy2_phase1.yaml")"
+
+if node -e "
+const fs = require('fs');
+const yaml = require('js-yaml');
+const assert = require('assert');
+const cfg = yaml.load(fs.readFileSync(process.argv[1], 'utf8'));
+assert.deepStrictEqual(cfg.acme, { domains: ['mirror.domain.lol'], email: 'gmail' });
+assert.deepStrictEqual(cfg.auth, { type: 'command', command: '/etc/hysteria/auth.sh' });
+assert.deepStrictEqual(cfg.masquerade, { type: 'proxy', proxy: { url: 'https://domain.lol', rewriteHost: true } });
+assert.deepStrictEqual(cfg.trafficStats, { listen: '127.0.0.1:9999', secret: 'my_stats_secret' });
+" "$TEST_TMP/hy2_phase1.yaml"; then
+    echo "ok   - hy2_patch_config command output parses cleanly with js-yaml"
+else
+    echo "FAIL - hy2_patch_config command js-yaml validation failed"
+    FAILS=$((FAILS + 1))
+fi
+
+# Idempotency check: re-patching command output must not duplicate trafficStats
+hy2_patch_config command /etc/hysteria/auth.sh 127.0.0.1:9999 ignored_secret < "$TEST_TMP/hy2_phase1.yaml" > "$TEST_TMP/hy2_phase1_idem.yaml"
+assert_eq "patch command does not duplicate trafficStats" "1" "$(grep -c '^trafficStats:$' "$TEST_TMP/hy2_phase1_idem.yaml")"
+assert_eq "patch command preserves existing stats secret" "1" "$(grep -c 'my_stats_secret' "$TEST_TMP/hy2_phase1_idem.yaml")"
+
+cat > "$TEST_TMP/phase3_users.db" <<'EOF'
+alice:secret123
+Bob:123456
+carol:true
+EOF
+
+hy2_patch_config userpass "$TEST_TMP/phase3_users.db" < "$TEST_TMP/hy2_phase1.yaml" > "$TEST_TMP/hy2_phase3.yaml"
+
+assert_eq "patch userpass preserves acme domain" "1" "$(grep -c 'mirror.domain.lol' "$TEST_TMP/hy2_phase3.yaml")"
+assert_eq "patch userpass preserves masquerade url" "1" "$(grep -c 'https://domain.lol' "$TEST_TMP/hy2_phase3.yaml")"
+assert_eq "patch userpass preserves trafficStats" "1" "$(grep -c '^trafficStats:$' "$TEST_TMP/hy2_phase3.yaml")"
+
+if node -e "
+const fs = require('fs');
+const yaml = require('js-yaml');
+const assert = require('assert');
+const cfg = yaml.load(fs.readFileSync(process.argv[1], 'utf8'));
+assert.deepStrictEqual(cfg.acme, { domains: ['mirror.domain.lol'], email: 'gmail' });
+assert.deepStrictEqual(cfg.auth, {
+  type: 'userpass',
+  userpass: { alice: 'secret123', Bob: '123456', carol: 'true' }
+});
+assert.deepStrictEqual(cfg.masquerade, { type: 'proxy', proxy: { url: 'https://domain.lol', rewriteHost: true } });
+assert.deepStrictEqual(cfg.trafficStats, { listen: '127.0.0.1:9999', secret: 'my_stats_secret' });
+" "$TEST_TMP/hy2_phase3.yaml"; then
+    echo "ok   - hy2_patch_config userpass output parses cleanly with js-yaml"
+else
+    echo "FAIL - hy2_patch_config userpass js-yaml validation failed"
+    FAILS=$((FAILS + 1))
+fi
+
+# --- deploy_hy2.sh & gen_hy2.sh: --allow-password-overwrite & guard helper --
+assert_eq "deploy_hy2.sh --help mentions --allow-password-overwrite" "1" \
+    "$(bash deploy_hy2.sh --help | grep -c -- '--allow-password-overwrite')"
+assert_eq "gen_hy2.sh --help mentions --allow-password-overwrite" "1" \
+    "$(bash gen_hy2.sh --help | grep -c -- '--allow-password-overwrite')"
+
+eval "$(extract_fn deploy_hy2.sh hy2_detect_auth_type)"
+assert_eq "deploy_hy2.sh detects password" "password" \
+    "$(printf 'auth:\n  type: password\n  password: x\n' | hy2_detect_auth_type)"
+assert_eq "deploy_hy2.sh detects quoted command" "command" \
+    "$(printf 'auth:\n  type: \"command\"\n  command: /etc/hysteria/auth.sh\n' | hy2_detect_auth_type)"
+
+eval "$(extract_fn gen_hy2.sh hy2_detect_auth_type)"
+assert_eq "gen_hy2.sh detects userpass" "userpass" \
+    "$(printf "auth:\n  type: 'userpass'\n  userpass:\n    alice: secret\n" | hy2_detect_auth_type)"
+assert_eq "gen_hy2.sh detects none when auth absent" "none" \
+    "$(printf 'listen: :443\n' | hy2_detect_auth_type)"
+
 if [[ "$FAILS" -eq 0 ]]; then
     echo "shell helpers: all tests passed"
     exit 0
