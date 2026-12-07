@@ -15,6 +15,13 @@ function parseXHTTPExtra(extra, opts) {
     mapField('cMaxReuseTimes', 'c-max-reuse-times');
     mapField('hMaxRequestTimes', 'h-max-request-times');
     mapField('hMaxReusableSecs', 'h-max-reusable-secs');
+    const rawKeepAlive = xmux.hKeepAlivePeriod;
+    if (typeof rawKeepAlive === 'number' || (typeof rawKeepAlive === 'string' && rawKeepAlive.trim() !== '')) {
+      const keepAlive = Number(rawKeepAlive);
+      if (Number.isFinite(keepAlive) && Math.trunc(keepAlive) > 0) {
+        reuse['h-keep-alive-period'] = Math.trunc(keepAlive);
+      }
+    }
     return Object.keys(reuse).length > 0 ? reuse : null;
   };
   const toHeaderMap = (headers) => {
@@ -27,14 +34,58 @@ function parseXHTTPExtra(extra, opts) {
     }
     return Object.keys(mapped).length > 0 ? mapped : null;
   };
+  const setNonEmptyString = (dst, dstKey, ...candidates) => {
+    for (const val of candidates) {
+      if (typeof val === 'string' && val) {
+        dst[dstKey] = val;
+        return;
+      }
+    }
+  };
+  const setRangeOrInt = (dst, dstKey, candidates, { min = 1, disallowStringZero = false } = {}) => {
+    for (const val of candidates) {
+      if (typeof val === 'string' && val) {
+        if (disallowStringZero && val === '0') continue;
+        dst[dstKey] = val;
+        return;
+      }
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        const n = Math.trunc(val);
+        if (n >= min) {
+          dst[dstKey] = String(n);
+          return;
+        }
+      }
+    }
+  };
+  const applyXhttpFields = (src, dst) => {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    if (src.noGRPCHeader === true) dst['no-grpc-header'] = true;
+    if (src.xPaddingObfsMode === true) dst['x-padding-obfs-mode'] = true;
+    setNonEmptyString(dst, 'x-padding-bytes', src.xPaddingBytes);
+    setNonEmptyString(dst, 'x-padding-key', src.xPaddingKey);
+    setNonEmptyString(dst, 'x-padding-header', src.xPaddingHeader);
+    setNonEmptyString(dst, 'x-padding-placement', src.xPaddingPlacement);
+    setNonEmptyString(dst, 'x-padding-method', src.xPaddingMethod);
+    setNonEmptyString(dst, 'uplink-http-method', src.uplinkHTTPMethod);
+    setNonEmptyString(dst, 'session-placement', src.sessionPlacement, src.sessionIDPlacement);
+    setNonEmptyString(dst, 'session-key', src.sessionKey, src.sessionIDKey);
+    setNonEmptyString(dst, 'session-table', src.sessionTable, src.sessionIDTable);
+    setRangeOrInt(dst, 'session-length', [src.sessionLength, src.sessionIDLength], { min: 1 });
+    setNonEmptyString(dst, 'seq-placement', src.seqPlacement);
+    setNonEmptyString(dst, 'seq-key', src.seqKey);
+    setNonEmptyString(dst, 'uplink-data-placement', src.uplinkDataPlacement);
+    setNonEmptyString(dst, 'uplink-data-key', src.uplinkDataKey);
+    setRangeOrInt(dst, 'uplink-chunk-size', [src.uplinkChunkSize], { min: 1, disallowStringZero: true });
+    setRangeOrInt(dst, 'sc-max-each-post-bytes', [src.scMaxEachPostBytes], { min: 1 });
+    setRangeOrInt(dst, 'sc-min-posts-interval-ms', [src.scMinPostsIntervalMs], { min: 0 });
+    const reuse = xmuxToReuse(src.xmux);
+    if (reuse) dst['reuse-settings'] = reuse;
+    const mappedHeaders = toHeaderMap(src.headers);
+    if (mappedHeaders) dst.headers = { ...(dst.headers || {}), ...mappedHeaders };
+  };
 
-  if (extra.noGRPCHeader === true) opts['no-grpc-header'] = true;
-  if (typeof extra.xPaddingBytes === 'string' && extra.xPaddingBytes)
-    opts['x-padding-bytes'] = extra.xPaddingBytes;
-  const rootReuse = xmuxToReuse(extra.xmux);
-  if (rootReuse) opts['reuse-settings'] = rootReuse;
-  const headers = toHeaderMap(extra.headers);
-  if (headers) opts.headers = headers;
+  applyXhttpFields(extra, opts);
   if (extra.downloadSettings && typeof extra.downloadSettings === 'object') {
     const ds = extra.downloadSettings;
     const dsOpts = {};
@@ -51,14 +102,12 @@ function parseXHTTPExtra(extra, opts) {
     }
     if (ds.xhttpSettings && typeof ds.xhttpSettings === 'object') {
       const xh = ds.xhttpSettings;
-      if (typeof xh.path === 'string' && xh.path) dsOpts['path'] = xh.path;
-      if (typeof xh.host === 'string' && xh.host) dsOpts['host'] = xh.host;
-      const downloadHeaders = toHeaderMap(xh.headers);
-      if (downloadHeaders) dsOpts.headers = downloadHeaders;
-      if (xh.noGRPCHeader === true) dsOpts['no-grpc-header'] = true;
-      if (typeof xh.xPaddingBytes === 'string' && xh.xPaddingBytes) dsOpts['x-padding-bytes'] = xh.xPaddingBytes;
-      const nestedReuse = xmuxToReuse(xh.extra?.xmux);
-      if (nestedReuse) dsOpts['reuse-settings'] = nestedReuse;
+      setNonEmptyString(dsOpts, 'path', xh.path);
+      setNonEmptyString(dsOpts, 'host', xh.host);
+      applyXhttpFields(xh, dsOpts);
+      if (xh.extra && typeof xh.extra === 'object') {
+        applyXhttpFields(xh.extra, dsOpts);
+      }
     }
     if (Object.keys(dsOpts).length > 0) opts['download-settings'] = dsOpts;
   }
@@ -189,6 +238,9 @@ function parseMihomoVShareLink(rawUrl, scheme, { decodeBase64Host = false } = {}
         }
       } catch {
         // Ignore malformed xhttp extra payloads.
+      }
+      if (!proxy['xhttp-opts']['x-padding-bytes'] && p.get('x_padding_bytes')) {
+        proxy['xhttp-opts']['x-padding-bytes'] = p.get('x_padding_bytes');
       }
       break;
     default:

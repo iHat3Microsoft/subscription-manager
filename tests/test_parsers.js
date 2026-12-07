@@ -22,6 +22,233 @@ async function main() {
   assert.strictEqual(vless['reality-opts']['public-key'], 'xR8hP2cQmZ4vB6nM1sK9wE7tY3uJ5aD0fL8gH2iO4qR');
   assert.strictEqual(vless['reality-opts']['short-id'], 'ab12ab12');
   assert.strictEqual(vless.servername, 'www.example.com');
+  assert.deepStrictEqual(vless, {
+    name: 'NL-10gbit',
+    type: 'vless',
+    server: 'example.com',
+    port: 443,
+    uuid: 'b831381d-6324-4d53-ad4f-8cda48b30811',
+    udp: true,
+    tls: true,
+    'client-fingerprint': 'chrome',
+    servername: 'www.example.com',
+    'reality-opts': {
+      'public-key': 'xR8hP2cQmZ4vB6nM1sK9wE7tY3uJ5aD0fL8gH2iO4qR',
+      'short-id': 'ab12ab12'
+    },
+    xudp: true,
+    network: 'tcp',
+    flow: 'xtls-rprx-vision',
+    encryption: 'none'
+  });
+
+  // --- vless: WebSocket & gRPC golden regression ----------------------------
+  const vlessWs = await parsers.parseProxyUrl(
+    'vless://11111111-2222-3333-4444-555555555555@ws.example.com:443' +
+    '?encryption=none&security=tls&sni=ws.example.com&fp=firefox&alpn=http%2F1.1' +
+    '&type=ws&path=%2Fws%3Fed%3D2048&host=cdn.example.com#VLESS-WS'
+  );
+  assert.deepStrictEqual(vlessWs, {
+    name: 'VLESS-WS',
+    type: 'vless',
+    server: 'ws.example.com',
+    port: 443,
+    uuid: '11111111-2222-3333-4444-555555555555',
+    udp: true,
+    tls: true,
+    'client-fingerprint': 'firefox',
+    alpn: ['http/1.1'],
+    servername: 'ws.example.com',
+    xudp: true,
+    network: 'ws',
+    'ws-opts': {
+      path: '/ws?ed=2048',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
+        Host: 'cdn.example.com'
+      }
+    },
+    encryption: 'none'
+  });
+
+  const vlessGrpc = await parsers.parseProxyUrl(
+    'vless://11111111-2222-3333-4444-555555555555@grpc.example.com:443' +
+    '?security=tls&sni=grpc.example.com&fp=chrome&type=grpc&serviceName=mygrpc#VLESS-gRPC'
+  );
+  assert.deepStrictEqual(vlessGrpc, {
+    name: 'VLESS-gRPC',
+    type: 'vless',
+    server: 'grpc.example.com',
+    port: 443,
+    uuid: '11111111-2222-3333-4444-555555555555',
+    udp: true,
+    tls: true,
+    'client-fingerprint': 'chrome',
+    servername: 'grpc.example.com',
+    xudp: true,
+    network: 'grpc',
+    'grpc-opts': {
+      'grpc-service-name': 'mygrpc'
+    }
+  });
+
+  // --- vless: XHTTP CDN variants (Beget & Selectel / Host-Front) -------------
+  const begetExtra = {
+    uplinkHTTPMethod: 'GET',
+    sessionIDPlacement: 'path',
+    sessionIDKey: 'sid',
+    sessionIDTable: 'folkkqrq............',
+    sessionIDLength: '16-24',
+    xPaddingObfsMode: true,
+    xPaddingPlacement: 'query',
+    xPaddingMethod: 'tokenish',
+    xPaddingKey: 'pad',
+    xPaddingHeader: 'X-Pad',
+    xPaddingBytes: '100-300',
+    scMaxEachPostBytes: '500000-1000000',
+    scMinPostsIntervalMs: '50-150',
+    uplinkDataPlacement: 'body',
+    uplinkChunkSize: 0,
+    noGRPCHeader: true,
+    headers: { 'X-Custom': 'beget' },
+    xmux: {
+      maxConcurrency: '16-32',
+      maxConnections: 4,
+      hKeepAlivePeriod: 0
+    }
+  };
+  const begetXhttp = await parsers.parseProxyUrl(
+    'vless://22222222-3333-4444-5555-666666666666@cdn.example.ru:443' +
+    '?security=tls&sni=cdn.example.ru&fp=chrome&type=xhttp&mode=packet-up' +
+    '&path=%2Fxhttp&host=cdn.example.ru&x_padding_bytes=48-256' +
+    `&extra=${encodeURIComponent(JSON.stringify(begetExtra))}#Beget_XHTTP`
+  );
+  assert.deepStrictEqual(begetXhttp, {
+    name: 'Beget_XHTTP',
+    type: 'vless',
+    server: 'cdn.example.ru',
+    port: 443,
+    uuid: '22222222-3333-4444-5555-666666666666',
+    udp: true,
+    tls: true,
+    'client-fingerprint': 'chrome',
+    servername: 'cdn.example.ru',
+    xudp: true,
+    network: 'xhttp',
+    'xhttp-opts': {
+      path: '/xhttp',
+      host: 'cdn.example.ru',
+      mode: 'packet-up',
+      'no-grpc-header': true,
+      'x-padding-obfs-mode': true,
+      'x-padding-bytes': '100-300',
+      'x-padding-key': 'pad',
+      'x-padding-header': 'X-Pad',
+      'x-padding-placement': 'query',
+      'x-padding-method': 'tokenish',
+      'uplink-http-method': 'GET',
+      'session-placement': 'path',
+      'session-key': 'sid',
+      'session-table': 'folkkqrq............',
+      'session-length': '16-24',
+      'uplink-data-placement': 'body',
+      'sc-max-each-post-bytes': '500000-1000000',
+      'sc-min-posts-interval-ms': '50-150',
+      'reuse-settings': {
+        'max-connections': '4',
+        'max-concurrency': '16-32'
+      },
+      headers: { 'X-Custom': 'beget' }
+    }
+  });
+  assert.strictEqual('uplink-chunk-size' in begetXhttp['xhttp-opts'], false);
+  assert.strictEqual('h-keep-alive-period' in begetXhttp['xhttp-opts']['reuse-settings'], false);
+
+  const selectelExtra = {
+    uplinkHTTPMethod: 'DELETE',
+    sessionPlacement: 'header',
+    sessionKey: 'X-Upload-Token',
+    sessionLength: 24,
+    seqPlacement: 'query',
+    seqKey: 'offset',
+    uplinkDataPlacement: 'header',
+    uplinkDataKey: 'X-Chunk',
+    uplinkChunkSize: 65536,
+    scMaxEachPostBytes: 1000000,
+    scMinPostsIntervalMs: '0',
+    xmux: {
+      hMaxReusableSecs: '1800-3000',
+      hKeepAlivePeriod: 20
+    },
+    downloadSettings: {
+      address: 'dl.example.ru',
+      port: 443,
+      security: 'tls',
+      tlsSettings: { serverName: 'dl.example.ru', fingerprint: 'chrome', alpn: ['h2'] },
+      xhttpSettings: {
+        path: '/dl',
+        host: 'dl.example.ru',
+        xPaddingMethod: 'tokenish',
+        headers: { 'X-DL': '1' },
+        extra: { xmux: { hKeepAlivePeriod: 15, maxConnections: 2 } }
+      }
+    }
+  };
+  const selectelXhttp = await parsers.parseProxyUrl(
+    'vless://33333333-4444-5555-6666-777777777777@s3.example.ru:443' +
+    '?security=tls&sni=s3.example.ru&fp=chrome&type=xhttp&mode=stream-up' +
+    '&path=%2Fupload&host=s3.example.ru&x_padding_bytes=48-256' +
+    `&extra=${encodeURIComponent(JSON.stringify(selectelExtra))}#Selectel_CDN`
+  );
+  assert.deepStrictEqual(selectelXhttp['xhttp-opts'], {
+    path: '/upload',
+    host: 's3.example.ru',
+    mode: 'stream-up',
+    'uplink-http-method': 'DELETE',
+    'session-placement': 'header',
+    'session-key': 'X-Upload-Token',
+    'session-length': '24',
+    'seq-placement': 'query',
+    'seq-key': 'offset',
+    'uplink-data-placement': 'header',
+    'uplink-data-key': 'X-Chunk',
+    'uplink-chunk-size': '65536',
+    'sc-max-each-post-bytes': '1000000',
+    'sc-min-posts-interval-ms': '0',
+    'x-padding-bytes': '48-256',
+    'reuse-settings': {
+      'h-max-reusable-secs': '1800-3000',
+      'h-keep-alive-period': 20
+    },
+    'download-settings': {
+      server: 'dl.example.ru',
+      port: 443,
+      tls: true,
+      servername: 'dl.example.ru',
+      'client-fingerprint': 'chrome',
+      alpn: ['h2'],
+      path: '/dl',
+      host: 'dl.example.ru',
+      'x-padding-method': 'tokenish',
+      headers: { 'X-DL': '1' },
+      'reuse-settings': {
+        'max-connections': '2',
+        'h-keep-alive-period': 15
+      }
+    }
+  });
+  assert.strictEqual(typeof selectelXhttp['xhttp-opts']['reuse-settings']['h-keep-alive-period'], 'number');
+  assert.strictEqual(selectelXhttp['xhttp-opts']['reuse-settings']['h-keep-alive-period'], 20);
+  assert.strictEqual(selectelXhttp['xhttp-opts']['sc-min-posts-interval-ms'], '0');
+
+  const xhttpQueryOnly = await parsers.parseProxyUrl(
+    'vless://44444444-5555-6666-7777-888888888888@cdn2.example.ru:443' +
+    '?security=tls&type=xhttp&x_padding_bytes=48-256' +
+    `&extra=${encodeURIComponent(JSON.stringify({ uplinkChunkSize: '0', scMinPostsIntervalMs: 0 }))}#CDN_Query_Pad`
+  );
+  assert.strictEqual(xhttpQueryOnly['xhttp-opts']['x-padding-bytes'], '48-256');
+  assert.strictEqual('uplink-chunk-size' in xhttpQueryOnly['xhttp-opts'], false);
+  assert.strictEqual(xhttpQueryOnly['xhttp-opts']['sc-min-posts-interval-ms'], '0');
 
   // --- vmess: legacy base64 JSON -------------------------------------------
   const vmessB64 = Buffer.from(JSON.stringify({
