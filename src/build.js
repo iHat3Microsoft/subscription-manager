@@ -947,7 +947,7 @@ function generateConfig(userName, ruProviderUrl, foreignProviderUrl, excludePack
     'log-level': 'info',
     'allow-lan': false,
     'unified-delay': true,
-    'tcp-concurrent': true,
+    'tcp-concurrent': false,
     'keep-alive-idle': 30,
     'keep-alive-interval': 15,
 

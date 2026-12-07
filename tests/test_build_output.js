@@ -201,6 +201,7 @@ async function testGenerateConfig() {
   const cfg = build.generateConfig('User1', 'http://ru', 'http://foreign', []);
   assert.strictEqual(cfg.ipv6, true, 'IPv6 sinkhole must be enabled by default');
   assert.strictEqual(cfg.tun.stack, undefined);
+  assert.strictEqual(cfg['tcp-concurrent'], false, 'tcp-concurrent must be disabled');
   assert.strictEqual(cfg['keep-alive-idle'], 30, 'keep-alive-idle must be 30');
   assert.strictEqual(cfg['keep-alive-interval'], 15, 'keep-alive-interval must be 15');
   assert.ok(cfg.profile, 'profile section must exist');
