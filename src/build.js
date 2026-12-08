@@ -509,7 +509,6 @@ function buildProxyGroups() {
     {
       name: '🤖 AI (Нейронки)',
       type: 'select',
-      hidden: true,
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Spark.png',
       proxies: ['♻️ Автовыбор', '🌍 Зарубежный сервер'],
       use: ['foreign_servers']

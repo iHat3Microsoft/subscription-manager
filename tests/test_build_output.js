@@ -105,6 +105,8 @@ async function testProxyGroups() {
   }
 
   const aiGroup = groups.find(g => g.name === '🤖 AI (Нейронки)');
+  assert.ok(aiGroup, 'AI group must exist');
+  assert.strictEqual(aiGroup.hidden, undefined, 'AI group must be visible');
   assert.deepStrictEqual(aiGroup.proxies, ['♻️ Автовыбор', '🌍 Зарубежный сервер']);
 
   const adGroup = groups.find(g => g.name === 'Реклама');
