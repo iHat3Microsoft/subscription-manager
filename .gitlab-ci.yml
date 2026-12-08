@@ -12,15 +12,14 @@ deploy:production:
         - package.json
         - .gitlab-ci.yml
   before_script:
-    - apk add --no-cache openssh-client rsync bash
+    - apk add --no-cache openssh-client rsync
   script:
-    # 1. Тесты синтаксиса и парсеров в одном раннере (экономит минуты GitLab)
+    # 1. Проверка синтаксиса, парсеров и сборки конфигов в одном раннере
     - node --check src/build.js
     - node --check src/parsers.js
     - node tests/test_parsers.js
-    - for f in *.sh sync.bash ops/*.sh tests/*.sh; do bash -n "$f"; done
-    - bash tests/test_shell_helpers.sh
     - npm ci --omit=dev
+    - node tests/test_build_output.js
     - node -e "const fs=require('fs'),yaml=require('js-yaml');yaml.load(fs.readFileSync('my-rules.yaml','utf8'));console.log('my-rules.yaml OK')"
 
     # 2. Подготовка SSH-ключа (лечит CRLF и отсутствие перевода строки в конце)

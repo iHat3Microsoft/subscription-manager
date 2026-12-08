@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
 
 # ---------------------------------------------------------------------------
-# Pure top-level helper functions (extractable by tests/test_shell_helpers.sh)
+# Pure top-level helper functions
 # Keep closing `}` at column 0 ONLY at the end of each bash function.
 # ---------------------------------------------------------------------------
 

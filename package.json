@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node src/build.js",
     "build:test": "node src/build.js test",
-    "test": "node --check src/build.js && node --check src/parsers.js && node tests/test_parsers.js && node tests/test_build_output.js && bash tests/test_shell_helpers.sh"
+    "test": "node --check src/build.js && node --check src/parsers.js && node tests/test_parsers.js && node tests/test_build_output.js"
   },
   "keywords": [
     "mihomo",

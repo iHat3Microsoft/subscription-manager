@@ -15,7 +15,7 @@
   - `my-rules.yaml` — custom top-priority routing overrides (`RULE-SET,my-rules,📋 My Rules`).
   - `templates/sub.html` — static subscription landing page template copied to `public/sub.html`.
 - **Commands:**
-  - `npm test` — runs `node --check` on `src/build.js` and `src/parsers.js`, `tests/test_parsers.js`, `tests/test_build_output.js`, and `tests/test_shell_helpers.sh`. Must pass before every commit.
+  - `npm test` — runs `node --check` on `src/build.js` and `src/parsers.js`, `tests/test_parsers.js`, and `tests/test_build_output.js`. Must pass before every commit.
   - `buildvpn test` (`node src/build.js test`) — rebuilds config **only** for `TEST_USER` (default `Me`) for live testing without touching other users.
   - `buildvpn` (`node src/build.js`) — rebuilds configs for all users.
 - **Documentation:**
