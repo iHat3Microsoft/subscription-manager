@@ -918,6 +918,11 @@ function buildRules(options = {}) {
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',
     'RULE-SET,geosite-google,🔎 Google',
 
+    // 5.9. Исключения из RKN-блок-листа: не заблокированы, но IP попадает
+    // в rknasnblock (шаг 9) по ASN → без этих строк AliExpress уезжает за границу
+    'DOMAIN-KEYWORD,aliexpress,🇷🇺 Российский трафик',
+    'DOMAIN-SUFFIX,alicdn.com,🇷🇺 Российский трафик',
+
     // 6. Заблокированные домены РФ (должны идти ДО безусловных .ru)
     'RULE-SET,ru-bundle,🚫 Заблокированные сайты (RU)',
     'RULE-SET,ru-blocked,🚫 Заблокированные сайты (RU)',
