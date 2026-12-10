@@ -367,9 +367,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       use: ['foreign_servers']
     },
     {
@@ -378,9 +378,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       use: ['ru_servers']
     },
     {
@@ -389,9 +389,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор']
     },
     {
@@ -401,9 +401,9 @@ function buildProxyGroups() {
       hidden: true,
       lazy: true,
       url: 'https://www.gstatic.com/generate_204',
-      interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      interval: 300,
+      timeout: 4000,
+      'max-failed-times': 3,
       'exclude-filter': '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
       use: ['foreign_servers']
     }
@@ -917,6 +917,12 @@ function buildRules(options = {}) {
     'RULE-SET,category-porn,🔞 18+',
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',
     'RULE-SET,geosite-google,🔎 Google',
+
+    // 5.9. Исключения из RKN-блок-листа: не заблокированы, IP попадает в
+    // rknasnblock (шаг 9) по ASN → без этих строк AliExpress уезжает за границу.
+    // Домены компилируются в тот же trie, что и .mrs-списки — оверхед нулевой.
+    'DOMAIN-KEYWORD,aliexpress,🇷🇺 Российский трафик',
+    'DOMAIN-SUFFIX,alicdn.com,🇷🇺 Российский трафик',
 
     // 6. Заблокированные домены РФ (должны идти ДО безусловных .ru)
     'RULE-SET,ru-bundle,🚫 Заблокированные сайты (RU)',
