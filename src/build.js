@@ -380,7 +380,7 @@ function buildProxyGroups() {
       interval: 120,
       timeout: 3000,
       'max-failed-times': 2,
-      'exclude-filter': '(?i)10гбит-Hy2',
+      'exclude-filter': '(?i)(10гбит-Hy2|Нидерланды2awg)',
       use: ['foreign_servers']
     },
     {
