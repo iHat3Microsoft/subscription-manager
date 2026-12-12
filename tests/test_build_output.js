@@ -14,7 +14,7 @@ async function testDns() {
 
   assert.ok(Array.isArray(dns['proxy-server-nameserver']), 'proxy-server-nameserver must be an array');
   assert.ok(dns['proxy-server-nameserver'].some(s => s.includes('yandex')), 'proxy-server-nameserver must include yandex');
-  assert.ok(dns['proxy-server-nameserver'].includes('system'), 'proxy-server-nameserver must include system fallback');
+  assert.strictEqual(dns['proxy-server-nameserver'].includes('system'), false, 'proxy-server-nameserver must not fall back to system DNS (broke mihomo-bin CLI)');
   assert.ok(
     dns['proxy-server-nameserver'].filter(s => s !== 'system').every(s => s.includes('disable-ipv6=true')),
     'non-system proxy-server-nameserver entries must have disable-ipv6=true'

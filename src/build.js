@@ -225,8 +225,7 @@ function buildDns() {
     ],
     'proxy-server-nameserver': [
       'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
-      'tls://77.88.8.8#disable-ipv6=true',
-      'system'
+      'tls://77.88.8.8#disable-ipv6=true'
     ],
     'direct-nameserver': [
       'https://common.dot.dns.yandex.net/dns-query#disable-ipv6=true',
