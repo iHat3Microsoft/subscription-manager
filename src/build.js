@@ -373,6 +373,18 @@ function buildProxyGroups() {
       use: ['foreign_servers']
     },
     {
+      name: 'Для Gemini',
+      type: 'fallback',
+      hidden: true,
+      lazy: true,
+      url: 'https://www.gstatic.com/generate_204',
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
+      'exclude-filter': '(?i)10гбит-Hy2',
+      use: ['foreign_servers']
+    },
+    {
       name: '♻️ Автовыбор РФ',
       type: 'fallback',
       hidden: true,
@@ -510,7 +522,7 @@ function buildProxyGroups() {
       name: '🤖 AI (Нейронки)',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Spark.png',
-      proxies: ['♻️ Автовыбор', '🌍 Зарубежный сервер'],
+      proxies: ['Для Gemini', '🌍 Зарубежный сервер', '♻️ Автовыбор'],
       use: ['foreign_servers']
     },
     {
