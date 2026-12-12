@@ -439,7 +439,7 @@ function buildProxyGroups() {
       name: '▶️ YouTube',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/YouTube.png',
-      proxies: ['♻️ Сначала РФ', '🌍 Зарубежный сервер', 'Без VPN (напрямую)'],
+      proxies: ['🌍 Зарубежный сервер', '♻️ Сначала РФ', 'Без VPN (напрямую)'],
       use: ['ru_servers', 'foreign_servers']
     },
     {
