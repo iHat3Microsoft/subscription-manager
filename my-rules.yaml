@@ -89,3 +89,8 @@ payload:
 # Photopea (онлайн фоторедактор)
 - DOMAIN-SUFFIX,photopea.com
 - DOMAIN-KEYWORD,photopea
+
+# Shikimori (аниме-каталог и зеркала)
+- DOMAIN-SUFFIX,shikimori.io
+- DOMAIN-SUFFIX,shikimori.one
+- DOMAIN-KEYWORD,shikimori
