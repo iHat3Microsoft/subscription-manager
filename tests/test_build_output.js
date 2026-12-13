@@ -170,6 +170,14 @@ async function testRuleProviders() {
     defaultProviders['geoblock-ru'].url,
     'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/category-geoblock-ru.mrs'
   );
+  assert.ok(defaultProviders['twitch-ads'], 'twitch-ads rule provider must exist');
+  assert.strictEqual(defaultProviders['twitch-ads'].format, 'mrs');
+  assert.strictEqual(defaultProviders['twitch-ads'].behavior, 'domain');
+  assert.strictEqual(defaultProviders['twitch-ads'].path, './rule-sets/twitch-ads.mrs');
+  assert.strictEqual(
+    defaultProviders['twitch-ads'].url,
+    'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/twitch-ads.mrs'
+  );
 
   console.log('ok - Rule providers verified (default oisd_small, opt-in oisd_big, ru-blocked text format, geosite-tiktok mrs)');
 }
@@ -239,6 +247,7 @@ async function testRules() {
   assert.ok(aiRule.includes('DOMAIN-SUFFIX,grok.com'), 'exact grok.com suffix must remain');
 
   assert.ok(rules.includes('RULE-SET,category-porn,🔞 18+'));
+  assert.ok(rules.includes('RULE-SET,twitch-ads,🌍 Зарубежный сервер'), 'twitch-ads must route through foreign proxy');
   assert.ok(rules.includes('RULE-SET,geosite-soundcloud,🎵 Spotify / SoundCloud'));
   assert.ok(rules.includes('RULE-SET,geosite-spotify,🎵 Spotify / SoundCloud'));
 

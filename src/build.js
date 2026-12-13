@@ -808,6 +808,14 @@ function buildRuleProviders(options = {}) {
       path: './rule-sets/geoblock-ru.mrs',
       interval: 86400
     },
+    'twitch-ads': {
+      type: 'http',
+      behavior: 'domain',
+      format: 'mrs',
+      url: 'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/twitch-ads.mrs',
+      path: './rule-sets/twitch-ads.mrs',
+      interval: 86400
+    },
     'rknasnblock': {
       type: 'http',
       behavior: 'ipcidr',
@@ -917,6 +925,7 @@ function buildRules(options = {}) {
 
     // 5. Целевые сервисы (домены и процессы)
     'RULE-SET,geosite-youtube,▶️ YouTube',
+    'RULE-SET,twitch-ads,🌍 Зарубежный сервер',
     'RULE-SET,discord_vc,💬 Discord',
     'OR,((RULE-SET,geosite-discord),(PROCESS-NAME,Discord.exe)),💬 Discord',
     'PROCESS-NAME,com.instagram.android,📸 Instagram & Threads',
