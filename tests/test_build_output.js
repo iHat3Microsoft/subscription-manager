@@ -162,6 +162,14 @@ async function testRuleProviders() {
     defaultProviders['google-deepmind'].url,
     'https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/google-deepmind.mrs'
   );
+  assert.ok(defaultProviders['geoblock-ru'], 'geoblock-ru rule provider must exist');
+  assert.strictEqual(defaultProviders['geoblock-ru'].format, 'mrs');
+  assert.strictEqual(defaultProviders['geoblock-ru'].behavior, 'domain');
+  assert.strictEqual(defaultProviders['geoblock-ru'].path, './rule-sets/geoblock-ru.mrs');
+  assert.strictEqual(
+    defaultProviders['geoblock-ru'].url,
+    'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/category-geoblock-ru.mrs'
+  );
 
   console.log('ok - Rule providers verified (default oisd_small, opt-in oisd_big, ru-blocked text format, geosite-tiktok mrs)');
 }
@@ -179,6 +187,9 @@ async function testRules() {
   const myRulesIdx = rules.findIndex(r => r.includes('my-rules'));
   const ruBundleIdx = rules.findIndex(r => r.includes('ru-bundle'));
   const ruBlockedIdx = rules.findIndex(r => r.includes('ru-blocked'));
+  const geoblockRuIdx = rules.findIndex(r => r === 'RULE-SET,geoblock-ru,🚫 Заблокированные сайты (RU)');
+  const aiIdx = rules.findIndex(r => r.includes('🤖 AI (Нейронки)'));
+  const googleIdx = rules.findIndex(r => r === 'RULE-SET,geosite-google,🔎 Google');
   const ruDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик');
   const xnDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,xn--p1ai,🇷🇺 Российский трафик');
   const rknAsnIdx = rules.findLastIndex(r => r.includes('rknasnblock'));
@@ -189,6 +200,9 @@ async function testRules() {
   assert.ok(myRulesIdx < ruBundleIdx, 'my-rules must be higher priority than ru-bundle');
   assert.ok(ruBundleIdx < ruDirectIdx, 'ru-bundle must be checked BEFORE DOMAIN-SUFFIX,ru');
   assert.ok(ruBlockedIdx < ruDirectIdx, 'ru-blocked must be checked BEFORE DOMAIN-SUFFIX,ru');
+  assert.ok(geoblockRuIdx > aiIdx, 'geoblock-ru must be below AI group so Для Gemini keeps priority');
+  assert.ok(geoblockRuIdx > googleIdx, 'geoblock-ru must be below geosite-google');
+  assert.ok(geoblockRuIdx < ruDirectIdx, 'geoblock-ru must be checked BEFORE DOMAIN-SUFFIX,ru');
   assert.ok(xnDirectIdx > 0, 'DOMAIN-SUFFIX,xn--p1ai must exist');
   assert.strictEqual(rules.some(r => r.includes('DOMAIN-SUFFIX,рф')), false, 'Cyrillic .рф must be replaced with punycode');
 

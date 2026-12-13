@@ -800,6 +800,14 @@ function buildRuleProviders(options = {}) {
       path: './rule-sets/ru-bundle.mrs',
       interval: 86400
     },
+    'geoblock-ru': {
+      type: 'http',
+      behavior: 'domain',
+      format: 'mrs',
+      url: 'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/category-geoblock-ru.mrs',
+      path: './rule-sets/geoblock-ru.mrs',
+      interval: 86400
+    },
     'rknasnblock': {
       type: 'http',
       behavior: 'ipcidr',
@@ -934,9 +942,10 @@ function buildRules(options = {}) {
     'DOMAIN-KEYWORD,aliexpress,🇷🇺 Российский трафик',
     'DOMAIN-SUFFIX,alicdn.com,🇷🇺 Российский трафик',
 
-    // 6. Заблокированные домены РФ (должны идти ДО безусловных .ru)
+    // 6. Заблокированные домены РФ и сервисы с геоблоком РФ (должны идти ДО безусловных .ru, но ПОСЛЕ целевых сервисов вроде AI)
     'RULE-SET,ru-bundle,🚫 Заблокированные сайты (RU)',
     'RULE-SET,ru-blocked,🚫 Заблокированные сайты (RU)',
+    'RULE-SET,geoblock-ru,🚫 Заблокированные сайты (RU)',
 
     // 7. Прямой RU-трафик по доменным зонам (по умолчанию 'Без VPN (напрямую)')
     'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик',
