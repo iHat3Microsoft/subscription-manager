@@ -950,7 +950,7 @@ function buildRules(options = {}) {
     'RULE-SET,geosite-youtube,▶️ YouTube',
     'RULE-SET,twitch-ads,🌍 Зарубежный сервер',
     'RULE-SET,discord_vc,💬 Discord',
-    'OR,((RULE-SET,geosite-discord),(PROCESS-NAME,Discord.exe)),💬 Discord',
+    'OR,((RULE-SET,geosite-discord),(PROCESS-NAME,Discord.exe),(PROCESS-NAME,Discord),(PROCESS-NAME,discord),(PROCESS-NAME,DiscordPTB.exe),(PROCESS-NAME,DiscordCanary.exe),(PROCESS-NAME,Vesktop.exe),(PROCESS-NAME,vesktop),(PROCESS-NAME,com.discord)),💬 Discord',
     'PROCESS-NAME,com.instagram.android,📸 Instagram & Threads',
     'PROCESS-NAME,com.instagram.barcelona,📸 Instagram & Threads',
     'OR,((RULE-SET,geosite-instagram),(DOMAIN-SUFFIX,cdninstagram.com),(DOMAIN-SUFFIX,fbcdn.net),(DOMAIN-SUFFIX,fbsbx.com),(DOMAIN-SUFFIX,instagram.com),(DOMAIN-SUFFIX,threads.net),(DOMAIN-SUFFIX,graph.instagram.com),(DOMAIN-KEYWORD,instagram)),📸 Instagram & Threads',

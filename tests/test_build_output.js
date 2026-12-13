@@ -255,6 +255,11 @@ async function testRules() {
 
   assert.ok(rules.includes('RULE-SET,category-porn,🔞 18+'));
   assert.ok(rules.includes('RULE-SET,twitch-ads,🌍 Зарубежный сервер'), 'twitch-ads must route through foreign proxy');
+  const discordRule = rules.find(r => r.startsWith('OR,') && r.includes('💬 Discord'));
+  assert.ok(discordRule, 'Discord OR rule must exist');
+  for (const proc of ['Discord.exe', 'Discord', 'discord', 'Vesktop.exe', 'vesktop', 'com.discord']) {
+    assert.ok(discordRule.includes(`(PROCESS-NAME,${proc})`), `Discord rule must include PROCESS-NAME,${proc}`);
+  }
   assert.ok(rules.includes('RULE-SET,geosite-soundcloud,🎵 Spotify / SoundCloud'));
   assert.ok(rules.includes('RULE-SET,geosite-spotify,🎵 Spotify / SoundCloud'));
 
