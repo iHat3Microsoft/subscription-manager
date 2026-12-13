@@ -967,7 +967,7 @@ function buildRules(options = {}) {
     'RULE-SET,geosite-supercell,👾 Brawl Stars',
     'RULE-SET,category-porn,🔞 18+',
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',
-    'RULE-SET,push-direct,🌐 Остальной трафик',
+    'RULE-SET,push-direct,🔎 Google',
     'RULE-SET,geosite-google,🔎 Google',
 
     // 5.9. Исключения из RKN-блок-листа: не заблокированы, но IP попадает

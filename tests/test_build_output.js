@@ -202,7 +202,7 @@ async function testRules() {
   const ruBlockedIdx = rules.findIndex(r => r.includes('ru-blocked'));
   const geoblockRuIdx = rules.findIndex(r => r === 'RULE-SET,geoblock-ru,🚫 Заблокированные сайты (RU)');
   const aiIdx = rules.findIndex(r => r.includes('🤖 AI (Нейронки)'));
-  const pushDirectIdx = rules.findIndex(r => r === 'RULE-SET,push-direct,🌐 Остальной трафик');
+  const pushDirectIdx = rules.findIndex(r => r === 'RULE-SET,push-direct,🔎 Google');
   const googleIdx = rules.findIndex(r => r === 'RULE-SET,geosite-google,🔎 Google');
   const ruDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик');
   const xnDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,xn--p1ai,🇷🇺 Российский трафик');
