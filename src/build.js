@@ -872,6 +872,29 @@ function buildRuleProviders(options = {}) {
       path: './rule-sets/games-direct.yaml',
       interval: 86400
     },
+    'push-direct': {
+      type: 'inline',
+      behavior: 'domain',
+      payload: [
+        '+.mtalk.google.com',
+        '+.mtalk4.google.com',
+        '+.alt1-mtalk.google.com',
+        '+.alt2-mtalk.google.com',
+        '+.alt3-mtalk.google.com',
+        '+.alt4-mtalk.google.com',
+        '+.alt5-mtalk.google.com',
+        '+.alt6-mtalk.google.com',
+        '+.alt7-mtalk.google.com',
+        '+.alt8-mtalk.google.com',
+        '+.android.clients.google.com',
+        '+.device-provisioning.googleapis.com',
+        '+.fcm.googleapis.com',
+        '+.firebaseinstallations.googleapis.com',
+        '+.connectivitycheck.gstatic.com',
+        '+.connectivitycheck.android.com',
+        '+.time.android.com'
+      ]
+    },
     discord_vc: {
       type: 'inline',
       behavior: 'classical',
@@ -944,6 +967,7 @@ function buildRules(options = {}) {
     'RULE-SET,geosite-supercell,👾 Brawl Stars',
     'RULE-SET,category-porn,🔞 18+',
     'RULE-SET,torrent-trackers,🌍 Зарубежный сервер',
+    'RULE-SET,push-direct,🌐 Остальной трафик',
     'RULE-SET,geosite-google,🔎 Google',
 
     // 5.9. Исключения из RKN-блок-листа: не заблокированы, но IP попадает

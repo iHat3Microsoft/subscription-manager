@@ -178,6 +178,11 @@ async function testRuleProviders() {
     defaultProviders['twitch-ads'].url,
     'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/twitch-ads.mrs'
   );
+  assert.ok(defaultProviders['push-direct'], 'push-direct inline rule provider must exist');
+  assert.strictEqual(defaultProviders['push-direct'].type, 'inline');
+  assert.strictEqual(defaultProviders['push-direct'].behavior, 'domain');
+  assert.ok(defaultProviders['push-direct'].payload.includes('+.mtalk.google.com'));
+  assert.ok(defaultProviders['push-direct'].payload.includes('+.connectivitycheck.gstatic.com'));
 
   console.log('ok - Rule providers verified (default oisd_small, opt-in oisd_big, ru-blocked text format, geosite-tiktok mrs)');
 }
@@ -197,6 +202,7 @@ async function testRules() {
   const ruBlockedIdx = rules.findIndex(r => r.includes('ru-blocked'));
   const geoblockRuIdx = rules.findIndex(r => r === 'RULE-SET,geoblock-ru,🚫 Заблокированные сайты (RU)');
   const aiIdx = rules.findIndex(r => r.includes('🤖 AI (Нейронки)'));
+  const pushDirectIdx = rules.findIndex(r => r === 'RULE-SET,push-direct,🌐 Остальной трафик');
   const googleIdx = rules.findIndex(r => r === 'RULE-SET,geosite-google,🔎 Google');
   const ruDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,ru,🇷🇺 Российский трафик');
   const xnDirectIdx = rules.findIndex(r => r === 'DOMAIN-SUFFIX,xn--p1ai,🇷🇺 Российский трафик');
@@ -208,6 +214,7 @@ async function testRules() {
   assert.ok(myRulesIdx < ruBundleIdx, 'my-rules must be higher priority than ru-bundle');
   assert.ok(ruBundleIdx < ruDirectIdx, 'ru-bundle must be checked BEFORE DOMAIN-SUFFIX,ru');
   assert.ok(ruBlockedIdx < ruDirectIdx, 'ru-blocked must be checked BEFORE DOMAIN-SUFFIX,ru');
+  assert.ok(pushDirectIdx > 0 && pushDirectIdx < googleIdx, 'push-direct must be checked BEFORE geosite-google');
   assert.ok(geoblockRuIdx > aiIdx, 'geoblock-ru must be below AI group so Для Gemini keeps priority');
   assert.ok(geoblockRuIdx > googleIdx, 'geoblock-ru must be below geosite-google');
   assert.ok(geoblockRuIdx < ruDirectIdx, 'geoblock-ru must be checked BEFORE DOMAIN-SUFFIX,ru');
