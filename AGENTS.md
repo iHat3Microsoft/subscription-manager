@@ -13,6 +13,7 @@
   - `src/build.js` — pure JS generator for Mihomo master configs (`public/configs/<TOKEN>`) and proxy providers (`public/providers/<TOKEN>_{ru,foreign}.yaml`).
   - `src/parsers.js` — protocol/share-link/AmneziaWG/WireGuard parsers.
   - `my-rules.yaml` — custom top-priority routing overrides (`RULE-SET,my-rules,📋 My Rules`).
+  - `my-rules-direct.yaml` — custom top-priority `DIRECT` overrides (`RULE-SET,my-rules-direct,DIRECT`), including `.ua` and extra geo/IP detectors.
   - `templates/sub.html` — static subscription landing page template copied to `public/sub.html`.
 - **Commands:**
   - `npm test` — runs `node --check` on `src/build.js` and `src/parsers.js`, `tests/test_parsers.js`, and `tests/test_build_output.js`. Must pass before every commit.

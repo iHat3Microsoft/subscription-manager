@@ -111,9 +111,9 @@ header /configs/* Subscription-Userinfo "upload=0; download=0; total=10995116277
 - **Порядок:**
   1. `IP-CIDR6,::/0,REJECT-DROP,no-resolve`.
   2. Локальные сети и порты/процессы (`127.0.0.0/8`, `192.168.0.0/16`, SSH:22, торренты, игры).
-  3. **`RULE-SET,my-rules,📋 My Rules`** (пользовательский override на самом верху).
-  4. `RULE-SET,oisd_big,🚫 Реклама`.
-  5. Целевые сервисы (YouTube, Discord, Facebook с `geosite-meta`, WhatsApp, Telegram, TikTok, AI с точными доменами, Supercell, 18+, Google).
+  3. **`RULE-SET,my-rules-direct,DIRECT`** и **`RULE-SET,my-rules,📋 My Rules`** (пользовательские overrides на самом верху).
+  4. `RULE-SET,oisd_small,Реклама` (опционально `oisd_big`).
+  5. Целевые сервисы (YouTube, Discord, Facebook с `geosite-meta`, WhatsApp, Telegram, TikTok, AI с точными доменами, Supercell, 18+, Google) и `RULE-SET,ip-geo-detect,DIRECT` (`category-ip-geo-detect.mrs`, шаг 5.9 — до блок-листов и IP-правил).
   6. Списки блокировок РКН по доменам (`ru-bundle`, починенный `ru-blocked`).
   7. Прямой RU-трафик (`DOMAIN-SUFFIX,ru,DIRECT`, `DOMAIN-SUFFIX,xn--p1ai,DIRECT`, `DOMAIN-SUFFIX,su,DIRECT`).
   8. Все IP-правила строго внизу с флагом **`no-resolve`** (`rknasnblock`, `GEOIP,RU`, `telegram-ips` и др.), чтобы исключить принудительный DNS-резолв при открытии сайтов по доменам.
