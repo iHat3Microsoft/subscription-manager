@@ -776,6 +776,14 @@ function buildRuleProviders(options = {}) {
       path: './rule-sets/anthropic.mrs',
       interval: 86400
     },
+    'my-rules-direct': {
+      type: 'http',
+      behavior: 'classical',
+      format: 'yaml',
+      url: 'https://gitlab.com/chm0d755/subscription-manager/-/raw/master/my-rules-direct.yaml',
+      path: './rule-sets/my-rules-direct.yaml',
+      interval: 86400
+    },
     'my-rules': {
       type: 'http',
       behavior: 'classical',
@@ -814,6 +822,14 @@ function buildRuleProviders(options = {}) {
       format: 'mrs',
       url: 'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/twitch-ads.mrs',
       path: './rule-sets/twitch-ads.mrs',
+      interval: 86400
+    },
+    'ip-geo-detect': {
+      type: 'http',
+      behavior: 'domain',
+      format: 'mrs',
+      url: 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ip-geo-detect.mrs',
+      path: './rule-sets/category-ip-geo-detect.mrs',
       interval: 86400
     },
     'rknasnblock': {
@@ -934,6 +950,7 @@ function buildRules(options = {}) {
     'PROCESS-NAME,ssh,🌐 Остальной трафик',
 
     // 2. Пользовательские кастомные правила (наивысший приоритет!)
+    'RULE-SET,my-rules-direct,DIRECT',
     'RULE-SET,my-rules,📋 My Rules',
 
     // 3. Торренты, игры и локальные приложения
@@ -970,10 +987,12 @@ function buildRules(options = {}) {
     'RULE-SET,push-direct,🔎 Google',
     'RULE-SET,geosite-google,🔎 Google',
 
-    // 5.9. Исключения из RKN-блок-листа: не заблокированы, но IP попадает
-    // в rknasnblock (шаг 9) по ASN → без этих строк AliExpress уезжает за границу
+    // 5.9. Исключения из RKN-блок-листа и IP-детекторы (до ру-блоклистов и IP/ASN-правил):
+    // - AliExpress: не заблокирован, но IP попадает в rknasnblock (шаг 9) по ASN
+    // - ip-geo-detect: чекеры IP/гео идут напрямую, не утекая через VPN-ноду и не попадая в rknasnblock / google-geoip
     'DOMAIN-KEYWORD,aliexpress,🇷🇺 Российский трафик',
     'DOMAIN-SUFFIX,alicdn.com,🇷🇺 Российский трафик',
+    'RULE-SET,ip-geo-detect,DIRECT',
 
     // 6. Заблокированные домены РФ и сервисы с геоблоком РФ (должны идти ДО безусловных .ru, но ПОСЛЕ целевых сервисов вроде AI)
     'RULE-SET,ru-bundle,🚫 Заблокированные сайты (RU)',

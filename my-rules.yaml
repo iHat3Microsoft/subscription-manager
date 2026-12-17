@@ -33,9 +33,6 @@ payload:
 # Cisco
 - DOMAIN-SUFFIX,momentjs.com
 
-# Test DNS, WEBRTC
-- DOMAIN-SUFFIX,browserleaks.com
-- DOMAIN-SUFFIX,dnsleaktest.com
 # Инстансы cobalt.tools (скачивание видео)
 - DOMAIN-SUFFIX,cobalt.directory
 - DOMAIN-SUFFIX,cobalt.canine.tools
