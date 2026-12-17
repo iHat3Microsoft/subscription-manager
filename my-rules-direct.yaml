@@ -1,4 +1,30 @@
 # Прямые исключения (наивысший приоритет, маршрут DIRECT)
-# Сюда можно добавлять редкие домены/процессы (напр., PROCESS-NAME,browser.exe),
-# отсутствующие в category-ip-geo-detect.mrs
-payload: []
+# Редкие и системные IP/гео-детекторы, отсутствующие в category-ip-geo-detect.mrs,
+# а также .ua-чекеры, которые перекрываются правилом DOMAIN-SUFFIX,ua в my-rules.yaml
+payload:
+# UA IP-чекеры (в .mrs есть, но перекрываются DOMAIN-SUFFIX,ua в my-rules.yaml)
+- DOMAIN-SUFFIX,2ip.ua
+- DOMAIN-SUFFIX,myip.com.ua
+
+# Системные и браузерные сервисы геолокации (отсутствуют в category-ip-geo-detect.mrs)
+- DOMAIN,location.services.mozilla.com
+- DOMAIN,inference.location.live.net
+- DOMAIN,geo.settings-win.data.microsoft.com
+- DOMAIN-SUFFIX,ls.apple.com
+- DOMAIN,gs-loc.apple.com
+- DOMAIN,geoip.ubuntu.com
+- DOMAIN,geoip.fedoraproject.org
+- DOMAIN,geolocation.googleapis.com
+
+# Сторонние IP/GeoIP/leak-чекеры и SDK-эндпоинты (отсутствуют в category-ip-geo-detect.mrs)
+- DOMAIN-SUFFIX,lumtest.com
+- DOMAIN,ip.oxylabs.io
+- DOMAIN-SUFFIX,ipx.ac
+- DOMAIN-SUFFIX,fv.pro
+- DOMAIN-SUFFIX,doileak.com
+- DOMAIN-SUFFIX,checkmyip.com
+- DOMAIN-SUFFIX,ifconfig.in
+- DOMAIN-SUFFIX,ifconfig.is
+- DOMAIN,api.ip2country.info
+- DOMAIN,ip.bablosoft.com
+- DOMAIN-SUFFIX,whoami.akamai.net
