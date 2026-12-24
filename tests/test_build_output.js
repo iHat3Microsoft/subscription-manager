@@ -178,6 +178,16 @@ async function testRuleProviders() {
     defaultProviders['twitch-ads'].url,
     'https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite@release/mihomo/twitch-ads.mrs'
   );
+  assert.ok(defaultProviders['my-rules-direct'], 'my-rules-direct rule provider must exist');
+  assert.strictEqual(
+    defaultProviders['my-rules-direct'].url,
+    'https://gitlab.com/chm0d755/mihomo-rules/-/raw/main/my-rules-direct.yaml'
+  );
+  assert.ok(defaultProviders['my-rules'], 'my-rules rule provider must exist');
+  assert.strictEqual(
+    defaultProviders['my-rules'].url,
+    'https://gitlab.com/chm0d755/mihomo-rules/-/raw/main/my-rules.yaml'
+  );
   assert.ok(defaultProviders['push-direct'], 'push-direct inline rule provider must exist');
   assert.strictEqual(defaultProviders['push-direct'].type, 'inline');
   assert.strictEqual(defaultProviders['push-direct'].behavior, 'domain');

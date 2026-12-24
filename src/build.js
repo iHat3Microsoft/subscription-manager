@@ -780,7 +780,7 @@ function buildRuleProviders(options = {}) {
       type: 'http',
       behavior: 'classical',
       format: 'yaml',
-      url: 'https://gitlab.com/chm0d755/subscription-manager/-/raw/master/my-rules-direct.yaml',
+      url: 'https://gitlab.com/chm0d755/mihomo-rules/-/raw/main/my-rules-direct.yaml',
       path: './rule-sets/my-rules-direct.yaml',
       interval: 86400
     },
@@ -788,7 +788,7 @@ function buildRuleProviders(options = {}) {
       type: 'http',
       behavior: 'classical',
       format: 'yaml',
-      url: 'https://gitlab.com/chm0d755/subscription-manager/-/raw/master/my-rules.yaml',
+      url: 'https://gitlab.com/chm0d755/mihomo-rules/-/raw/main/my-rules.yaml',
       path: './rule-sets/my-rules.yaml',
       interval: 86400
     },
