@@ -30,7 +30,7 @@ IDENTITY=""
 USE_SSHPASS=0
 
 ADMIN_USER=""
-DEFAULT_ADMIN_USER="${DEFAULT_ADMIN_USER:-admin}"
+DEFAULT_ADMIN_USER="${DEFAULT_ADMIN_USER:-${USER:-admin}}"
 NEW_SSH_PORT=""
 NOPASSWD_SUDO=1
 KEYS_FILE=""
@@ -424,6 +424,7 @@ if ! id \"\$ADMIN\" >/dev/null 2>&1; then
         adduser --disabled-password --gecos '' \"\$ADMIN\"
     else
         useradd -m -s /bin/bash \"\$ADMIN\"
+        usermod -p '*' \"\$ADMIN\"
     fi
 fi
 usermod -aG sudo \"\$ADMIN\"
@@ -450,26 +451,43 @@ if [[ "$NEW_SSH_PORT" != "$CUR_SSH_PORT" ]]; then
     ssh_sudo "if command -v ufw >/dev/null 2>&1; then ufw allow $(sq "$NEW_SSH_PORT")/tcp comment 'SSH hardened' >/dev/null || true; fi"
 fi
 
+# Detect IdentityFile from $KEYS_FROM_HOST (e.g. nether2) at runtime for verification & ~/.ssh/config snippet
+DETECTED_IDENTITY=""
+if [[ -n "$TEST_IDENTITY" ]]; then
+    DETECTED_IDENTITY="$TEST_IDENTITY"
+elif [[ -n "$IDENTITY" ]]; then
+    DETECTED_IDENTITY="$IDENTITY"
+elif [[ "$USE_REMOTE_KEYS" -eq 1 && -n "$KEYS_FROM_HOST" ]]; then
+    CANDIDATE_ID="$(ssh -G "$KEYS_FROM_HOST" 2>/dev/null | awk '/^identityfile / {print $2}' | while read -r p; do
+        p_exp="${p/#\~/$HOME}"
+        if [[ -f "$p_exp" ]]; then
+            printf '%s\n' "$p"
+            break
+        fi
+    done)"
+    [[ -n "$CANDIDATE_ID" ]] && DETECTED_IDENTITY="$CANDIDATE_ID"
+fi
+
 # 3. Anti-lockout verification: prove key-based login as $ADMIN_USER works BEFORE disabling root/password!
 KEY_VERIFIED=0
 if [[ "$LOCKDOWN_SSH" -eq 1 ]]; then
     echo "[*] 2/5: Verifying key-based SSH login as ${ADMIN_USER}@${RESOLVED_HOST}:${CUR_SSH_PORT}..."
     VERIFY_OPTS=(
-        -o BatchMode=yes
         -o PasswordAuthentication=no
         -o KbdInteractiveAuthentication=no
         -o PubkeyAuthentication=yes
         -o StrictHostKeyChecking=accept-new
-        -o ConnectTimeout=10
+        -o ConnectTimeout=15
         -p "$CUR_SSH_PORT"
     )
-    if [[ -n "$TEST_IDENTITY" ]]; then
-        VERIFY_OPTS+=(-i "$TEST_IDENTITY" -o IdentitiesOnly=yes)
-    elif [[ -n "$IDENTITY" ]]; then
-        VERIFY_OPTS+=(-i "$IDENTITY" -o IdentitiesOnly=yes)
+    if ! have_tty || [[ "$AUTO_YES" -eq 1 ]]; then
+        VERIFY_OPTS+=(-o BatchMode=yes)
+    fi
+    if [[ -n "$DETECTED_IDENTITY" ]]; then
+        VERIFY_OPTS+=(-i "${DETECTED_IDENTITY/#\~/$HOME}" -o IdentitiesOnly=yes)
     fi
 
-    if ssh "${VERIFY_OPTS[@]}" "${ADMIN_USER}@${RESOLVED_HOST}" "echo key_ok && sudo -n true 2>/dev/null && echo sudo_ok || echo sudo_pw" 2>/dev/null | grep -q "key_ok"; then
+    if ssh "${VERIFY_OPTS[@]}" "${ADMIN_USER}@${RESOLVED_HOST}" "echo key_ok && sudo -n true 2>/dev/null && echo sudo_ok || echo sudo_pw" | grep -q "key_ok"; then
         KEY_VERIFIED=1
         echo "[+] Key-based SSH login as ${ADMIN_USER} VERIFIED!"
     else
@@ -479,7 +497,11 @@ if [[ "$LOCKDOWN_SSH" -eq 1 ]]; then
             KEY_VERIFIED=1
         else
             echo "[!] Refusing to disable root/password SSH to prevent lockout!" >&2
-            echo "    Test manually: ssh -p $CUR_SSH_PORT ${ADMIN_USER}@${RESOLVED_HOST}" >&2
+            if [[ -n "$DETECTED_IDENTITY" ]]; then
+                echo "    Test manually: ssh -i ${DETECTED_IDENTITY} -o IdentitiesOnly=yes -p $CUR_SSH_PORT ${ADMIN_USER}@${RESOLVED_HOST}" >&2
+            else
+                echo "    Test manually: ssh -p $CUR_SSH_PORT ${ADMIN_USER}@${RESOLVED_HOST}" >&2
+            fi
             echo "    Once confirmed, re-run with --force-lockdown (or after adding key to ssh-agent)." >&2
         fi
     fi
@@ -617,18 +639,38 @@ fi
 "
 fi
 
-# 6. Print ~/.ssh/config snippet
+# 6. Print ~/.ssh/config snippet and optionally append it safely
 SNIPPET_ALIAS="${ALIAS_NAME:-$RESOLVED_HOST}"
+SNIPPET_BLOCK="Host ${SNIPPET_ALIAS}
+    HostName ${RESOLVED_HOST}
+    User ${ADMIN_USER}
+    Port ${NEW_SSH_PORT}"
+if [[ -n "$DETECTED_IDENTITY" ]]; then
+    SNIPPET_BLOCK="${SNIPPET_BLOCK}
+    IdentityFile ${DETECTED_IDENTITY}
+    IdentitiesOnly yes"
+fi
+
 echo
 echo "========================================="
 echo " [+] Hardening complete!"
 echo "========================================="
 echo "Готовый блок для ~/.ssh/config:"
 echo
-cat <<EOF
-Host ${SNIPPET_ALIAS}
-    HostName ${RESOLVED_HOST}
-    User ${ADMIN_USER}
-    Port ${NEW_SSH_PORT}
-EOF
-echo
+printf '%s\n\n' "$SNIPPET_BLOCK"
+
+if [[ "$AUTO_YES" -eq 0 ]] && have_tty; then
+    add_alias="$(read_prompt "Добавить этот блок в ~/.ssh/config? [Y/n]: ")"
+    if [[ ! "$add_alias" =~ ^[Nn] ]]; then
+        mkdir -p "$HOME/.ssh"
+        chmod 700 "$HOME/.ssh"
+        touch "$HOME/.ssh/config"
+        chmod 600 "$HOME/.ssh/config"
+        if grep -qE "^[[:space:]]*Host[[:space:]]+${SNIPPET_ALIAS}([[:space:]]|\$)" "$HOME/.ssh/config" 2>/dev/null; then
+            echo "[!] Алиас '${SNIPPET_ALIAS}' уже есть в ~/.ssh/config — не дублирую."
+        else
+            printf '\n%s\n' "$SNIPPET_BLOCK" >> "$HOME/.ssh/config"
+            echo "[+] Алиас '${SNIPPET_ALIAS}' добавлен в ~/.ssh/config (проверка: ssh ${SNIPPET_ALIAS})"
+        fi
+    fi
+fi
