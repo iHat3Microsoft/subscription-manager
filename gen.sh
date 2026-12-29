@@ -7,7 +7,13 @@ CLIENTS_TABLE="/opt/amnezia/awg/clientsTable"
 SERVER_PUB_FILE="/opt/amnezia/awg/wireguard_server_public_key.key"
 PSK_FILE="/opt/amnezia/awg/wireguard_psk.key"
 
+BAREMETAL=0
+BAREMETAL_AWG_CONF="/etc/amnezia/amneziawg/awg0.conf"
+BAREMETAL_IFACE="awg0"
+
 OUT_DIR="./out_keys"
+OUT_NAME=""
+OUT_SUFFIX=""
 
 IDENTITY=""
 SSH_PORT=""
@@ -36,7 +42,11 @@ Options:
   -p, --port PORT           SSH port
   --password                Use sshpass with SSHPASS env var
   --container NAME          Docker container name, default: amnezia-awg2
+  --baremetal               Use bare-metal host AmneziaWG (no Docker; also auto-detected)
+  --awg-conf PATH           Bare-metal awg0.conf path, default: /etc/amnezia/amneziawg/awg0.conf
   --out-dir DIR             Local output dir, default: ./out_keys
+  --out-name NAME           Subfolder name inside --out-dir (default: ssh-target)
+  --out-suffix SUFFIX       Filename suffix before .conf (e.g. _awg -> user_awg.conf)
   --endpoint HOST:PORT      Override final Endpoint
   --endpoint-host HOST      Override endpoint host, port is taken from awg0.conf
   --dns "A, B"              Override DNS in generated client configs
@@ -64,8 +74,24 @@ while [[ $# -gt 0 ]]; do
             CONTAINER="${2:?missing container name}"
             shift 2
             ;;
+        --baremetal)
+            BAREMETAL=1
+            shift
+            ;;
+        --awg-conf)
+            BAREMETAL_AWG_CONF="${2:?missing awg conf path}"
+            shift 2
+            ;;
         --out-dir)
             OUT_DIR="${2:?missing out dir}"
+            shift 2
+            ;;
+        --out-name)
+            OUT_NAME="${2:?missing out name}"
+            shift 2
+            ;;
+        --out-suffix)
+            OUT_SUFFIX="${2:?missing out suffix}"
             shift 2
             ;;
         --endpoint)
@@ -190,6 +216,11 @@ COMMON_OPTS=(
 SSH_OPTS=("${COMMON_OPTS[@]}")
 SCP_OPTS=("${COMMON_OPTS[@]}")
 
+if [[ "$USE_SSHPASS" -eq 1 ]]; then
+    SSH_OPTS+=(-o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+    SCP_OPTS+=(-o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+fi
+
 if [[ -n "$SSH_PORT" ]]; then
     SSH_OPTS+=(-p "$SSH_PORT")
     SCP_OPTS+=(-P "$SSH_PORT")
@@ -220,6 +251,49 @@ valid_wg_key() {
     [[ "$1" =~ ^[A-Za-z0-9+/]{43}=$ ]]
 }
 
+REMOTE_IS_ROOT=0
+SUDO_NOPASSWD=0
+SUDO_PASS=""
+
+sudo_init() {
+    if [[ "$(ssh_remote "id -u" 2>/dev/null | tr -d '\r\n')" == "0" ]]; then
+        REMOTE_IS_ROOT=1
+        SUDO_NOPASSWD=1
+        return 0
+    fi
+    if ssh_remote "sudo -n true" 2>/dev/null; then
+        SUDO_NOPASSWD=1
+        return 0
+    fi
+    if [[ -t 0 ]]; then
+        read -rsp "[sudo] password for remote $TARGET: " SUDO_PASS
+        echo
+    elif [[ -e /dev/tty ]]; then
+        read -rsp "[sudo] password for remote $TARGET: " SUDO_PASS </dev/tty
+        echo >/dev/tty
+    else
+        echo "[!] sudo requires a password on $TARGET" >&2
+        exit 1
+    fi
+    if ! printf '%s\n' "$SUDO_PASS" | ssh_remote "sudo -S true" 2>/dev/null; then
+        echo "[!] sudo authentication failed on $TARGET" >&2
+        exit 1
+    fi
+}
+
+ssh_sudo() {
+    local cmd="export PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"; $*"
+    if [[ "$REMOTE_IS_ROOT" -eq 1 ]]; then
+        ssh_remote "bash -c $(printf '%q' "$cmd")"
+    elif [[ "$SUDO_NOPASSWD" -eq 1 ]]; then
+        ssh_remote "sudo bash -c $(printf '%q' "$cmd")"
+    else
+        printf '%s\n' "$SUDO_PASS" | ssh_remote "sudo -S -p '' bash -c $(printf '%q' "$cmd")"
+    fi
+}
+
+OUT_SUBDIR="${OUT_NAME:-$TARGET}"
+
 REMOTE_CONTAINER="$(sq "$CONTAINER")"
 REMOTE_AWG_CONF="$(sq "$AWG_CONF")"
 REMOTE_CLIENTS_TABLE="$(sq "$CLIENTS_TABLE")"
@@ -227,8 +301,234 @@ REMOTE_SERVER_PUB_FILE="$(sq "$SERVER_PUB_FILE")"
 REMOTE_PSK_FILE="$(sq "$PSK_FILE")"
 
 echo "[*] Target: $TARGET"
-echo "[*] Container: $CONTAINER"
 echo "[*] Users: ${USERS[*]}"
+
+# Auto-detect bare-metal AmneziaWG if --baremetal not explicitly set
+if [[ "$BAREMETAL" -eq 0 ]]; then
+    if ! ssh_remote "command -v docker >/dev/null 2>&1" \
+        && ssh_remote "test -f $(sq "$BAREMETAL_AWG_CONF") || test -f /etc/amneziawg-installer.dir" 2>/dev/null; then
+        echo "[*] Docker not found on remote, bare-metal AmneziaWG detected -> switching to --baremetal mode"
+        BAREMETAL=1
+    fi
+fi
+
+# ============================================================
+# Bare-metal AmneziaWG mode (no Docker; bivlked installer or raw awg-quick)
+# ============================================================
+if [[ "$BAREMETAL" -eq 1 ]]; then
+    sudo_init
+    echo "[*] Mode: bare-metal host AmneziaWG ($BAREMETAL_AWG_CONF)"
+
+    mkdir -p "$OUT_DIR/$OUT_SUBDIR"
+    chmod 700 "$OUT_DIR" "$OUT_DIR/$OUT_SUBDIR" 2>/dev/null || true
+
+    # Detect bivlked manage_amneziawg.sh if installed
+    MANAGE_SCRIPT=""
+    AWG_DIR_REMOTE=""
+    DETECTED_DIR="$(ssh_sudo "cat /etc/amneziawg-installer.dir 2>/dev/null || true" | tr -d '\r\n')"
+    for candidate_dir in "$DETECTED_DIR" "/opt/awg" "/root/awg"; do
+        [[ -z "$candidate_dir" ]] && continue
+        if ssh_sudo "test -x $(sq "$candidate_dir/manage_amneziawg.sh")"; then
+            AWG_DIR_REMOTE="$candidate_dir"
+            MANAGE_SCRIPT="$candidate_dir/manage_amneziawg.sh"
+            break
+        fi
+    done
+
+    if [[ -n "$MANAGE_SCRIPT" ]]; then
+        echo "[*] Found bare-metal manager: $MANAGE_SCRIPT"
+        for USERNAME in "${USERS[@]}"; do
+            CLIENT_CONF="$OUT_DIR/$OUT_SUBDIR/${USERNAME}${OUT_SUFFIX}.conf"
+            CLIENT_INFO="$OUT_DIR/$OUT_SUBDIR/${USERNAME}${OUT_SUFFIX}.info"
+
+            if [[ -e "$CLIENT_CONF" ]]; then
+                if [[ "$FORCE" -eq 1 ]]; then
+                    rm -f "$CLIENT_CONF" "$CLIENT_INFO"
+                elif [[ "$SKIP_EXISTING" -eq 1 ]]; then
+                    echo "[*] Skipping existing local output for $USERNAME"
+                    continue
+                else
+                    echo "[!] Output already exists for $USERNAME: $CLIENT_CONF (use --force or --skip-existing)" >&2
+                    exit 1
+                fi
+            fi
+
+            # Locate existing remote client conf (supports both clients/ subdir and root dir)
+            REMOTE_CLIENT_CONF="$(ssh_sudo "
+                for p in $(sq "$AWG_DIR_REMOTE/clients/${USERNAME}.conf") $(sq "$AWG_DIR_REMOTE/${USERNAME}.conf"); do
+                    if [ -s \"\$p\" ]; then echo \"\$p\"; break; fi
+                done
+            " | tr -d '\r\n')"
+
+            if [[ -n "$REMOTE_CLIENT_CONF" && "$FORCE" -eq 0 ]]; then
+                echo "[*] Reusing existing remote AWG peer: $USERNAME"
+            else
+                if [[ -n "$REMOTE_CLIENT_CONF" && "$FORCE" -eq 1 ]]; then
+                    echo "[*] Regenerating remote AWG peer (--force): $USERNAME"
+                    ssh_sudo "bash $(sq "$MANAGE_SCRIPT") regen $(sq "$USERNAME") --yes"
+                else
+                    echo "[*] Creating bare-metal AWG peer: $USERNAME"
+                    ssh_sudo "bash $(sq "$MANAGE_SCRIPT") add $(sq "$USERNAME") --yes"
+                fi
+                REMOTE_CLIENT_CONF="$(ssh_sudo "
+                    for p in $(sq "$AWG_DIR_REMOTE/clients/${USERNAME}.conf") $(sq "$AWG_DIR_REMOTE/${USERNAME}.conf"); do
+                        if [ -s \"\$p\" ]; then echo \"\$p\"; break; fi
+                    done
+                " | tr -d '\r\n')"
+            fi
+
+            if [[ -z "$REMOTE_CLIENT_CONF" ]]; then
+                echo "[!] Could not locate generated .conf on remote for $USERNAME" >&2
+                exit 1
+            fi
+
+            ssh_sudo "cat $(sq "$REMOTE_CLIENT_CONF")" > "$CLIENT_CONF"
+            if [[ -n "$ENDPOINT_OVERRIDE" ]]; then
+                sed -i -E "s|^Endpoint[[:space:]]*=.*|Endpoint = ${ENDPOINT_OVERRIDE}|" "$CLIENT_CONF"
+            elif [[ -n "$ENDPOINT_HOST_OVERRIDE" ]]; then
+                sed -i -E "s|^Endpoint[[:space:]]*=[[:space:]]*[^:]+:([0-9]+)|Endpoint = ${ENDPOINT_HOST_OVERRIDE}:\1|" "$CLIENT_CONF"
+            fi
+            if [[ -n "$DNS_OVERRIDE" ]]; then
+                sed -i -E "s|^DNS[[:space:]]*=.*|DNS = ${DNS_OVERRIDE}|" "$CLIENT_CONF"
+            fi
+            chmod 600 "$CLIENT_CONF"
+
+            {
+                echo "username=$USERNAME"
+                echo "mode=baremetal-manage"
+                echo "remote_conf=$REMOTE_CLIENT_CONF"
+                echo "config=$CLIENT_CONF"
+                echo "created_at=$(date '+%F %T')"
+            } > "$CLIENT_INFO"
+            chmod 600 "$CLIENT_INFO"
+            echo "    [OK] $USERNAME -> $CLIENT_CONF"
+        done
+
+        echo
+        echo "[+] Done (bare-metal AmneziaWG)"
+        ls -lah "$OUT_DIR/$OUT_SUBDIR"
+        echo
+        echo "[*] Remote peer count:"
+        ssh_sudo "awg show $(sq "$BAREMETAL_IFACE") | grep -c '^peer:' || true"
+        exit 0
+    fi
+
+    # Fallback: raw bare-metal awg0.conf without manage_amneziawg.sh
+    if ! ssh_sudo "test -f $(sq "$BAREMETAL_AWG_CONF")"; then
+        echo "[!] Bare-metal AWG config not found: $BAREMETAL_AWG_CONF" >&2
+        exit 1
+    fi
+    SERVER_CONF_LOCAL="$TMPDIR/awg0.conf"
+    ssh_sudo "cat $(sq "$BAREMETAL_AWG_CONF")" > "$SERVER_CONF_LOCAL"
+
+    SERVER_PRIVATE_KEY="$(
+        awk -F'= *' '
+            BEGIN { IGNORECASE=1 }
+            /^\[Interface\]/ { in_iface=1; next }
+            /^\[/ && in_iface { exit }
+            in_iface && /^[[:space:]]*PrivateKey[[:space:]]*=/ { print $2; exit }
+        ' "$SERVER_CONF_LOCAL" | tr -d ' \r\n'
+    )"
+    SERVER_PUBLIC_KEY="$(printf '%s\n' "$SERVER_PRIVATE_KEY" | ssh_sudo "awg pubkey" | tr -d '\r\n')"
+    if ! valid_wg_key "$SERVER_PUBLIC_KEY"; then
+        echo "[!] Could not derive server public key from $BAREMETAL_AWG_CONF" >&2
+        exit 1
+    fi
+
+    LISTEN_PORT="$(
+        awk -F'= *' '
+            /^\[Interface\]/ { in_iface=1; next }
+            /^\[/ && in_iface { exit }
+            in_iface && /^[[:space:]]*ListenPort[[:space:]]*=/ { print $2; exit }
+        ' "$SERVER_CONF_LOCAL" | tr -d ' \r\n'
+    )"
+    AWG_EXTRA="$(
+        awk '
+            BEGIN { IGNORECASE=1 }
+            /^\[Interface\]/ { in_iface=1; next }
+            /^\[/ && in_iface { exit }
+            in_iface && /^[[:space:]]*(Jc|Jmin|Jmax|S[1-4]|H[1-4]|I[1-5]|J[1-3]|Itime|HeaderProtectionKey|ContentPaddingAddition|RekeyAfterTime|RekeyTimeout|RejectAfterTime|KeepaliveTimeout|MaxHandshakeAttempts|RandomTrailers|DisableCookies)[[:space:]]*=/ { print }
+        ' "$SERVER_CONF_LOCAL" | sed '/^[[:space:]]*$/d'
+    )"
+    DNS_VALUE="${DNS_OVERRIDE:-1.1.1.1, 8.8.8.8}"
+
+    if [[ -n "$ENDPOINT_OVERRIDE" ]]; then
+        ENDPOINT_VALUE="$ENDPOINT_OVERRIDE"
+    else
+        ENDPOINT_HOST="$ENDPOINT_HOST_OVERRIDE"
+        if [[ -z "$ENDPOINT_HOST" ]]; then
+            ENDPOINT_HOST="$(ssh_remote "curl -fsS4 --max-time 3 https://api.ipify.org 2>/dev/null || ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if(\$i==\"src\") print \$(i+1)}' | head -n1" | tr -d '\r\n')"
+        fi
+        ENDPOINT_VALUE="${ENDPOINT_HOST}:${LISTEN_PORT}"
+    fi
+
+    read -r NET_PREFIX MAX_OCTET < <(
+        python3 - "$SERVER_CONF_LOCAL" <<'PY_NET'
+import re, sys
+prefix, max_octet = None, 1
+with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
+    for raw in f:
+        if "=" not in raw: continue
+        k, v = [x.strip() for x in raw.split("=", 1)]
+        if k in ("AllowedIPs", "Address"):
+            m = re.match(r"^(\d+)\.(\d+)\.(\d+)\.(\d+)(?:/\d+)?$", v.split(",", 1)[0].strip())
+            if m and m.groups() != ("0","0","0","0"):
+                a, b, c, d = map(int, m.groups())
+                prefix = f"{a}.{b}.{c}"
+                if d > max_octet: max_octet = d
+print(prefix or "10.8.1", max_octet)
+PY_NET
+    )
+
+    PEERS_APPEND="$TMPDIR/peers.append"
+    : > "$PEERS_APPEND"
+    for USERNAME in "${USERS[@]}"; do
+        MAX_OCTET=$((MAX_OCTET + 1))
+        CLIENT_ADDR="${NET_PREFIX}.${MAX_OCTET}/32"
+        CLIENT_CONF="$OUT_DIR/$OUT_SUBDIR/${USERNAME}${OUT_SUFFIX}.conf"
+        CLIENT_INFO="$OUT_DIR/$OUT_SUBDIR/${USERNAME}${OUT_SUFFIX}.info"
+
+        CLIENT_PRIVATE_KEY="$(ssh_sudo "awg genkey" | tr -d '\r\n')"
+        CLIENT_PUBLIC_KEY="$(printf '%s\n' "$CLIENT_PRIVATE_KEY" | ssh_sudo "awg pubkey" | tr -d '\r\n')"
+        CLIENT_PSK="$(ssh_sudo "awg genpsk" | tr -d '\r\n')"
+
+        cat >> "$PEERS_APPEND" <<EOF_PEER
+
+# $USERNAME
+[Peer]
+PublicKey = $CLIENT_PUBLIC_KEY
+PresharedKey = $CLIENT_PSK
+AllowedIPs = $CLIENT_ADDR
+EOF_PEER
+
+        cat > "$CLIENT_CONF" <<EOF_CONF
+[Interface]
+Address = $CLIENT_ADDR
+DNS = $DNS_VALUE
+PrivateKey = $CLIENT_PRIVATE_KEY
+$AWG_EXTRA
+
+[Peer]
+PublicKey = $SERVER_PUBLIC_KEY
+PresharedKey = $CLIENT_PSK
+AllowedIPs = 0.0.0.0/0, ::/0
+Endpoint = $ENDPOINT_VALUE
+PersistentKeepalive = 25
+EOF_CONF
+        chmod 600 "$CLIENT_CONF"
+        echo "username=$USERNAME" > "$CLIENT_INFO"
+        chmod 600 "$CLIENT_INFO"
+        echo "    [OK] $USERNAME -> $CLIENT_CONF ($CLIENT_ADDR)"
+    done
+
+    REMOTE_PEERS="/tmp/awg_peers_$$.tmp"
+    scp_to_remote "$PEERS_APPEND" "$REMOTE_PEERS"
+    ssh_sudo "cat $(sq "$REMOTE_PEERS") >> $(sq "$BAREMETAL_AWG_CONF") && rm -f $(sq "$REMOTE_PEERS") && awg syncconf $(sq "$BAREMETAL_IFACE") <(awg-quick strip $(sq "$BAREMETAL_AWG_CONF"))"
+    echo "[+] Done (bare-metal raw awg0.conf)"
+    exit 0
+fi
+
+echo "[*] Container: $CONTAINER"
 
 echo "[*] Checking remote container..."
 ssh_remote "sudo docker inspect $REMOTE_CONTAINER >/dev/null"

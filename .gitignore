@@ -5,4 +5,7 @@ public/
 .DS_Store
 out_keys
 CDN/
+authorized_keys.local
+ops/authorized_keys.local
+.deploy.conf
 

@@ -1,0 +1,7 @@
+# Copy this file to ./authorized_keys.local (gitignored) and paste one SSH public key per line
+# from all your devices (desktop, laptop, phone). harden_node.sh / deploy_node.sh will install
+# all of them into /home/<admin_user>/.ssh/authorized_keys on every new VPN server.
+#
+# Example:
+# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... desktop
+# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... phone-termius

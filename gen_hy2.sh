@@ -13,6 +13,8 @@ set -euo pipefail
 SCRIPT_NAME=$(basename "$0")
 
 OUT_DIR="./out_keys"
+OUT_NAME=""
+OUT_SUFFIX=""
 IDENTITY=""
 SSH_PORT=""
 USE_SSHPASS=0
@@ -22,6 +24,9 @@ DOMAIN=""
 EMAIL=""
 SNI=""
 INSECURE=""
+TLS_CERT=""
+TLS_KEY=""
+MASQUERADE_URL="https://news.ycombinator.com/"
 ENDPOINT_OVERRIDE=""
 ENDPOINT_HOST_OVERRIDE=""
 
@@ -47,9 +52,14 @@ Options:
   -p, --port PORT             SSH port
   --password                  Use sshpass with SSHPASS env var
   --out-dir DIR               Local output dir, default: ./out_keys
+  --out-name NAME             Subfolder name inside --out-dir (default: ssh-target)
+  --out-suffix SUFFIX         Filename suffix before .txt (e.g. _hy2 -> user_hy2.txt)
   --hy2-port PORT             Hysteria listen UDP port, default: 443
   --domain DOMAIN             Domain name for TLS/ACME
   --email EMAIL               Email address for ACME (Let's Encrypt)
+  --tls-cert PATH             Use existing TLS fullchain PEM on remote (skip ACME)
+  --tls-key PATH              Use existing TLS private key PEM on remote (skip ACME)
+  --masquerade-url URL        Masquerade proxy URL, default: https://news.ycombinator.com/
   --sni SNI                   SNI override in client links
   --insecure                  Force insecure=1 (skip cert verify)
   --endpoint HOST:PORT        Override final client endpoint
@@ -72,12 +82,22 @@ while [[ $# -gt 0 ]]; do
             USE_SSHPASS=1; shift ;;
         --out-dir)
             OUT_DIR="${2:?missing out dir}"; shift 2 ;;
+        --out-name)
+            OUT_NAME="${2:?missing out name}"; shift 2 ;;
+        --out-suffix)
+            OUT_SUFFIX="${2:?missing out suffix}"; shift 2 ;;
         --hy2-port)
             HY2_PORT="${2:?missing hy2 port}"; shift 2 ;;
         --domain)
             DOMAIN="${2:?missing domain}"; shift 2 ;;
         --email)
             EMAIL="${2:?missing email}"; shift 2 ;;
+        --tls-cert)
+            TLS_CERT="${2:?missing tls cert path}"; shift 2 ;;
+        --tls-key)
+            TLS_KEY="${2:?missing tls key path}"; shift 2 ;;
+        --masquerade-url)
+            MASQUERADE_URL="${2:?missing masquerade url}"; shift 2 ;;
         --sni)
             SNI="${2:?missing sni}"; shift 2 ;;
         --insecure)
@@ -182,6 +202,11 @@ COMMON_OPTS=(
 SSH_OPTS=("${COMMON_OPTS[@]}")
 SCP_OPTS=("${COMMON_OPTS[@]}")
 
+if [[ "$USE_SSHPASS" -eq 1 ]]; then
+    SSH_OPTS+=(-o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+    SCP_OPTS+=(-o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive)
+fi
+
 if [[ -n "$SSH_PORT" ]]; then
     SSH_OPTS+=(-p "$SSH_PORT")
     SCP_OPTS+=(-P "$SSH_PORT")
@@ -199,8 +224,15 @@ ssh_remote() {
 # sudo support: ask password once, pipe to sudo -S for all privileged commands
 SUDO_PASS=""
 SUDO_NOPASSWD=0
+REMOTE_IS_ROOT=0
 
 sudo_init() {
+    if [[ "$(ssh_remote "id -u" 2>/dev/null | tr -d '\r\n')" == "0" ]]; then
+        REMOTE_IS_ROOT=1
+        SUDO_NOPASSWD=1
+        echo "[*] remote user is root on $TARGET"
+        return 0
+    fi
     if ssh_remote "sudo -n true" 2>/dev/null; then
         SUDO_NOPASSWD=1
         echo "[*] sudo: NOPASSWD available on $TARGET"
@@ -226,8 +258,10 @@ sudo_init() {
 
 # Run a shell snippet with sudo. The snippet should NOT include 'sudo' itself.
 ssh_sudo() {
-    local cmd="$*"
-    if [[ "$SUDO_NOPASSWD" -eq 1 ]]; then
+    local cmd="export PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"; $*"
+    if [[ "$REMOTE_IS_ROOT" -eq 1 ]]; then
+        ssh_remote "bash -c $(printf '%q' "$cmd")"
+    elif [[ "$SUDO_NOPASSWD" -eq 1 ]]; then
         ssh_remote "sudo bash -c $(printf '%q' "$cmd")"
     else
         printf '%s\n' "$SUDO_PASS" | ssh_remote "sudo -S -p '' bash -c $(printf '%q' "$cmd")"
@@ -359,19 +393,38 @@ if [[ "$ENDPOINT_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     IS_IP=1
 fi
 
-if [[ -z "$DOMAIN" && "$IS_IP" -eq 1 ]]; then
+if [[ -n "$TLS_CERT" || -n "$TLS_KEY" ]]; then
+    if [[ -z "$TLS_CERT" || -z "$TLS_KEY" ]]; then
+        echo "[!] Both --tls-cert and --tls-key must be specified together." >&2
+        exit 1
+    fi
+    USE_EXTERNAL_TLS=1
+    USE_SELF_SIGNED=0
+    FINAL_INSECURE="$([[ "$INSECURE" == "1" ]] && echo 1 || echo 0)"
+elif [[ -z "$DOMAIN" && "$IS_IP" -eq 1 ]]; then
+    USE_EXTERNAL_TLS=0
     USE_SELF_SIGNED=1
     FINAL_INSECURE=1
 elif [[ "$INSECURE" == "1" ]]; then
+    USE_EXTERNAL_TLS=0
     USE_SELF_SIGNED=1
     FINAL_INSECURE=1
 else
+    USE_EXTERNAL_TLS=0
     USE_SELF_SIGNED=0
     FINAL_INSECURE=0
 fi
 
+OUT_SUBDIR="${OUT_NAME:-$TARGET}"
+
 echo "[*] Endpoint: $FINAL_ENDPOINT"
-echo "[*] TLS mode: $([[ "$USE_SELF_SIGNED" -eq 1 ]] && echo 'Self-signed (insecure)' || echo "ACME / domain ($DOMAIN)")"
+if [[ "$USE_EXTERNAL_TLS" -eq 1 ]]; then
+    echo "[*] TLS mode: External cert ($TLS_CERT)"
+elif [[ "$USE_SELF_SIGNED" -eq 1 ]]; then
+    echo "[*] TLS mode: Self-signed (insecure)"
+else
+    echo "[*] TLS mode: ACME / domain ($DOMAIN)"
+fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[DRY-RUN] Target host: $TARGET"
@@ -432,7 +485,7 @@ fi
 
 # Step 3: Read existing userpass from /etc/hysteria/config.yaml (if any)
 EXISTING_USERS_FILE="$TMPDIR/existing_users.tsv"
-ssh_remote "if [ -f /etc/hysteria/config.yaml ]; then
+ssh_sudo "if [ -f /etc/hysteria/config.yaml ]; then
     python3 - <<'PY'
 import re, sys
 try:
@@ -465,8 +518,8 @@ echo "[*] Found ${#USER_PASSWORDS[@]} existing user(s) in server config"
 
 # Step 4: Generate passwords for target users (keep existing unless --force)
 GEN_TS="$(date '+%F %T')"
-mkdir -p "$OUT_DIR/$TARGET"
-chmod 700 "$OUT_DIR" "$OUT_DIR/$TARGET" 2>/dev/null || true
+mkdir -p "$OUT_DIR/$OUT_SUBDIR"
+chmod 700 "$OUT_DIR" "$OUT_DIR/$OUT_SUBDIR" 2>/dev/null || true
 
 for u in "${USERS[@]}"; do
     if [[ "$FORCE" -eq 0 && -n "${USER_PASSWORDS[$u]:-}" ]]; then
@@ -485,7 +538,11 @@ LOCAL_SERVER_CONF="$TMPDIR/config.yaml"
     echo "# Hysteria 2 server configuration (managed by subscription-manager)"
     echo "listen: :${HY2_PORT}"
     echo ""
-    if [[ "$USE_SELF_SIGNED" -eq 1 ]]; then
+    if [[ "$USE_EXTERNAL_TLS" -eq 1 ]]; then
+        echo "tls:"
+        echo "  cert: ${TLS_CERT}"
+        echo "  key: ${TLS_KEY}"
+    elif [[ "$USE_SELF_SIGNED" -eq 1 ]]; then
         echo "tls:"
         echo "  cert: /etc/hysteria/server.crt"
         echo "  key: /etc/hysteria/server.key"
@@ -506,17 +563,30 @@ LOCAL_SERVER_CONF="$TMPDIR/config.yaml"
         echo "    ${u}: \"${USER_PASSWORDS[$u]}\""
     done
     echo ""
+    echo "acl:"
+    echo "  inline:"
+    echo "    - reject(127.0.0.0/8)"
+    echo "    - reject(::1/128)"
+    echo "    - reject(10.0.0.0/8)"
+    echo "    - reject(172.16.0.0/12)"
+    echo "    - reject(192.168.0.0/16)"
+    echo "    - reject(169.254.0.0/16)"
+    echo "    - reject(fc00::/7)"
+    echo "    - reject(fe80::/10)"
+    echo ""
     echo "masquerade:"
     echo "  type: proxy"
     echo "  proxy:"
-    echo "    url: https://news.ycombinator.com/"
-    echo "    rewriteHost: true"
+    echo "    url: ${MASQUERADE_URL}"
+    if [[ "$MASQUERADE_URL" =~ ^https?://(127\.0\.0\.1|localhost|\[::1\])(:|/|$) ]]; then
+        echo "    rewriteHost: false"
+    else
+        echo "    rewriteHost: true"
+    fi
 } > "$LOCAL_SERVER_CONF"
 
-# Upload and apply config on server
-REMOTE_TMP_CONF="/tmp/hy2_conf_${$}.yaml"
-scp_to_remote "$LOCAL_SERVER_CONF" "$REMOTE_TMP_CONF"
-ssh_sudo "cp $(sq "$REMOTE_TMP_CONF") /etc/hysteria/config.yaml && rm -f $(sq "$REMOTE_TMP_CONF")"
+# Upload and apply config on server without creating a world-readable /tmp file
+ssh_sudo "umask 077; cat > /etc/hysteria/config.yaml" < "$LOCAL_SERVER_CONF"
 ssh_sudo "chown -R hysteria:hysteria /etc/hysteria 2>/dev/null || true; chmod 640 /etc/hysteria/config.yaml"
 
 # Restart hysteria service
@@ -537,24 +607,23 @@ echo "[*] Generating client credentials..."
 
 for u in "${USERS[@]}"; do
     PASS="${USER_PASSWORDS[$u]}"
-    OUT_FILE="$OUT_DIR/$TARGET/${u}.txt"
-    INFO_FILE="$OUT_DIR/$TARGET/${u}.info"
+    OUT_FILE="$OUT_DIR/$OUT_SUBDIR/${u}${OUT_SUFFIX}.txt"
+    INFO_FILE="$OUT_DIR/$OUT_SUBDIR/${u}${OUT_SUFFIX}.info"
 
     if [[ -e "$OUT_FILE" && "$FORCE" -eq 0 && "$SKIP_EXISTING" -eq 1 ]]; then
         echo "    Skipping existing local output for $u"
         continue
     fi
 
-    # Build temporary client.yaml on remote to run `hysteria share`
+    # Build temporary client.yaml on remote with 0600 permissions from creation
     REMOTE_CLIENT_TMP="/tmp/hy2_client_${u}_$$.yaml"
-    ssh_remote "cat > $(sq "$REMOTE_CLIENT_TMP") <<'EOF'
+    ssh_remote "umask 077; cat > $(sq "$REMOTE_CLIENT_TMP") <<'EOF'
 server: ${FINAL_ENDPOINT}
 auth: ${u}:${PASS}
 tls:
   sni: ${FINAL_SNI}
   insecure: $([[ "$FINAL_INSECURE" -eq 1 ]] && echo 'true' || echo 'false')
-EOF
-chmod 600 $(sq "$REMOTE_CLIENT_TMP")"
+EOF"
 
     # Try `hysteria share -c ...`
     SHARE_URI="$(ssh_sudo "hysteria share -c $(sq "$REMOTE_CLIENT_TMP") 2>/dev/null || /usr/local/bin/hysteria share -c $(sq "$REMOTE_CLIENT_TMP") 2>/dev/null || true" \
@@ -570,7 +639,7 @@ chmod 600 $(sq "$REMOTE_CLIENT_TMP")"
         if [[ "$FINAL_INSECURE" -eq 1 ]]; then
             INSECURE_PARAM="&insecure=1"
         fi
-        SHARE_URI="hysteria2://${u}:${PASS}@${ENDPOINT_HOST}:${HY2_PORT}/?sni=${FINAL_SNI}${INSECURE_PARAM}#${TARGET}"
+        SHARE_URI="hysteria2://${u}:${PASS}@${ENDPOINT_HOST}:${HY2_PORT}/?sni=${FINAL_SNI}${INSECURE_PARAM}#${OUT_SUBDIR}"
     fi
 
     {
@@ -594,5 +663,5 @@ chmod 600 $(sq "$REMOTE_CLIENT_TMP")"
 done
 
 echo
-echo "[+] Done. Configs saved in $OUT_DIR/$TARGET"
-ls -lah "$OUT_DIR/$TARGET"
+echo "[+] Done. Configs saved in $OUT_DIR/$OUT_SUBDIR"
+ls -lah "$OUT_DIR/$OUT_SUBDIR"

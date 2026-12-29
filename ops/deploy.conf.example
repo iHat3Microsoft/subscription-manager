@@ -1,0 +1,8 @@
+# Copy to ./.deploy.conf (gitignored) to customize defaults in one place
+# instead of passing --nether / env vars on every run.
+#
+# SUB_HOST="nether2"
+# DATA_DIR="/opt/subscription-manager/data"
+# BUILD_CMD="buildvpn"
+# DEFAULT_ADMIN_USER="admin"
+# KEYS_FROM_HOST="nether2"

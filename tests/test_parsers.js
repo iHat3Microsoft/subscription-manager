@@ -42,6 +42,14 @@ async function main() {
     encryption: 'none'
   });
 
+  const vlessMlkem = await parsers.parseProxyUrl(
+    'vless://b831381d-6324-4d53-ad4f-8cda48b30811@example.com:443' +
+    '?encryption=none&security=reality&sni=example.com&fp=chrome' +
+    '&pbk=xR8hP2cQmZ4vB6nM1sK9wE7tY3uJ5aD0fL8gH2iO4qR&sid=ab12ab12' +
+    '&type=tcp&flow=xtls-rprx-vision&mlkem=1#NL-MLKEM'
+  );
+  assert.strictEqual(vlessMlkem['reality-opts']['support-x25519mlkem768'], true);
+
   // --- vless: WebSocket & gRPC golden regression ----------------------------
   const vlessWs = await parsers.parseProxyUrl(
     'vless://11111111-2222-3333-4444-555555555555@ws.example.com:443' +

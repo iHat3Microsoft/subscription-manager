@@ -380,7 +380,7 @@ function buildProxyGroups() {
       interval: 120,
       timeout: 3000,
       'max-failed-times': 2,
-      'exclude-filter': '(?i)(10гбит-Hy2|Нидерланды2awg)',
+      'exclude-filter': '(?i)(10гбит-Hy2|Нидерланды2awg|Нидерланды\\s*\\[VLESS\\s*-\\s*tcp\\])',
       use: ['foreign_servers']
     },
     {
@@ -446,7 +446,7 @@ function buildProxyGroups() {
       name: '🔎 Google',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Google_Search.png',
-      proxies: ['Без VPN (напрямую)', '♻️ Автовыбор', '🌍 Зарубежный сервер'],
+      proxies: ['Без VPN (напрямую)', 'Для Gemini', '♻️ Автовыбор', '🌍 Зарубежный сервер'],
       use: ['foreign_servers']
     },
     {
@@ -1269,8 +1269,7 @@ function getProtocolRank(p) {
 
 function isCdnProxy(p) {
   if (!p || typeof p !== 'object') return false;
-  if (String(p.network || '').toLowerCase() === 'xhttp') return true;
-  return /(?:^|[\s_-])(cdn|бс|whitelist)(?:$|[\s_-])/i.test(String(p.name || ''));
+  return /(?:^|[\s_-])(cdn|бс|whitelist|beget)(?:$|[\s_-])/i.test(String(p.name || ''));
 }
 
 function sortProxies(a, b) {
@@ -1295,6 +1294,78 @@ function sortProxies(a, b) {
   const bRank = getProtocolRank(b);
   if (aRank !== bRank) return bRank - aRank;
   return aName.localeCompare(bName);
+}
+
+function getProxyDedupKey(p) {
+  const base = `${p.type}:${p.server}:${p.port}`;
+  if (p.type === 'vless' || p.type === 'vmess' || p.type === 'trojan') {
+    const sec = p['reality-opts'] ? 'reality' : (p.tls ? 'tls' : 'none');
+    const netPath =
+      (p['xhttp-opts'] && p['xhttp-opts'].path) ||
+      (p['ws-opts'] && p['ws-opts'].path) ||
+      (p['grpc-opts'] && p['grpc-opts']['grpc-service-name']) ||
+      '';
+    return `${base}:${p.network || 'tcp'}:${sec}:${p.flow || ''}:${p.servername || p.sni || ''}:${netPath}`;
+  }
+  return base;
+}
+
+function deduplicateProxies(list) {
+  const seen = new Set();
+  const unique = [];
+  for (const p of list) {
+    const key = getProxyDedupKey(p);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(p);
+  }
+  const nameCounts = new Map();
+  for (const p of unique) {
+    const base = p.name || 'proxy';
+    const count = (nameCounts.get(base) || 0) + 1;
+    nameCounts.set(base, count);
+    if (count > 1) {
+      p.name = `${base}-${count}`;
+    }
+  }
+  return unique.sort(sortProxies);
+}
+
+const AWG_V3_CLIENT_TIMER_DEFAULTS = {
+  'rekey-after-time': '100-115',
+  'rekey-timeout': '4-6',
+  'reject-after-time': '170-180',
+  'keepalive-timeout': '8-12',
+  'max-handshake-attempts': '15-20'
+};
+
+// Отключаем remote-dns-resolve, persistent-keepalive (чтобы не слать фикс. 20с UDP-маяки и не сажать батарею
+// на резервных AWG-нодах), убираем 172.x Docker-DNS и применяем клиентские оптимизации Mihomo (>= v1.19.33).
+function sanitizeWireGuard(p) {
+  if (p && p.type === 'wireguard') {
+    delete p['remote-dns-resolve'];
+    delete p['persistent-keepalive'];
+    delete p.awgVersion;
+    if (p.dns && Array.isArray(p.dns)) {
+      p.dns = p.dns.filter(d => !/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(d));
+      if (p.dns.length === 0) delete p.dns;
+    }
+
+    if (!p.mtu) p.mtu = 1280;
+    p['ip-stack'] = {
+      mode: 'mips',
+      ...(p['ip-stack'] && typeof p['ip-stack'] === 'object' ? p['ip-stack'] : {}),
+      'congestion-controller': 'bbr3'
+    };
+
+    const awg = p['amnezia-wg-option'];
+    if (awg && typeof awg === 'object' && Number(awg.version) === 3) {
+      for (const [k, v] of Object.entries(AWG_V3_CLIENT_TIMER_DEFAULTS)) {
+        if (awg[k] === undefined) awg[k] = v;
+      }
+    }
+  }
+  return p;
 }
 
 // Process all users in the data directory
@@ -1358,44 +1429,8 @@ async function buildAll(overrideArg) {
     let ruProxies = await collectProxiesFromDir(ruDir);
     let foreignProxies = await collectProxiesFromDir(foreignDir);
 
-    // Отключаем remote-dns-resolve, persistent-keepalive и убираем 172.x DNS для всех Wireguard нод (RU и foreign),
-    // чтобы туннели не зависали на недоступных докер-DNS, не слали холостые keepalive-пакеты и использовали централизованный DNS Mihomo.
-    const sanitizeWireGuard = p => {
-      if (p && p.type === 'wireguard') {
-        delete p['remote-dns-resolve'];
-        delete p['persistent-keepalive'];
-        if (p.dns && Array.isArray(p.dns)) {
-          p.dns = p.dns.filter(d => !/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(d));
-          if (p.dns.length === 0) delete p.dns;
-        }
-      }
-      return p;
-    };
-
     ruProxies = ruProxies.map(sanitizeWireGuard).filter(isValidProxy);
     foreignProxies = foreignProxies.map(sanitizeWireGuard).filter(isValidProxy);
-
-    // Deduplicate by endpoint (type:server:port), then disambiguate duplicate names
-    const deduplicateProxies = list => {
-      const seen = new Set();
-      const unique = [];
-      for (const p of list) {
-        const key = `${p.type}:${p.server}:${p.port}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        unique.push(p);
-      }
-      const nameCounts = new Map();
-      for (const p of unique) {
-        const base = p.name || 'proxy';
-        const count = (nameCounts.get(base) || 0) + 1;
-        nameCounts.set(base, count);
-        if (count > 1) {
-          p.name = `${base}-${count}`;
-        }
-      }
-      return unique.sort(sortProxies);
-    };
 
     ruProxies = deduplicateProxies(ruProxies);
     foreignProxies = deduplicateProxies(foreignProxies);
@@ -1471,6 +1506,9 @@ module.exports = {
   isAwgProxy,
   isCdnProxy,
   sortProxies,
+  getProxyDedupKey,
+  deduplicateProxies,
+  sanitizeWireGuard,
   buildDns,
   buildTun,
   buildSniffer,

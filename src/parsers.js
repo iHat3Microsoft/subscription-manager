@@ -168,6 +168,9 @@ function parseMihomoVShareLink(rawUrl, scheme, { decodeBase64Host = false } = {}
       'public-key': p.get('pbk'),
       'short-id': p.get('sid') || ''
     };
+    if (parseBoolish(p.get('mlkem')) || parseBoolish(p.get('support-x25519mlkem768')) || parseBoolish(p.get('pqv'))) {
+      proxy['reality-opts']['support-x25519mlkem768'] = true;
+    }
   }
 
   switch (String(p.get('packetEncoding') || '').toLowerCase()) {

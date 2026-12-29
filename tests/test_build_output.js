@@ -114,8 +114,15 @@ async function testProxyGroups() {
   assert.deepStrictEqual(adGroup.proxies, ['🚫 Блокировать', 'Без VPN (напрямую)', '🌍 Зарубежный сервер']);
   assert.strictEqual(adGroup.use, undefined, 'Adblock must not list individual servers in use: [...]');
 
+  const geminiGroup = groups.find(g => g.name === 'Для Gemini');
+  assert.ok(geminiGroup, 'Для Gemini group must exist');
+  const geminiRe = new RegExp(geminiGroup['exclude-filter'].replace(/^\(\?i\)/, ''), 'i');
+  assert.ok(geminiRe.test('🇳🇱 Нидерланды [VLESS - tcp]'), 'Для Gemini must exclude 🇳🇱 Нидерланды [VLESS - tcp]');
+  assert.ok(geminiRe.test('Нидерланды2awg'), 'Для Gemini must exclude Нидерланды2awg');
+  assert.ok(geminiRe.test('10гбит-Hy2'), 'Для Gemini must exclude 10гбит-Hy2');
+
   const googleGroup = groups.find(g => g.name === '🔎 Google');
-  assert.deepStrictEqual(googleGroup.proxies, ['Без VPN (напрямую)', '♻️ Автовыбор', '🌍 Зарубежный сервер']);
+  assert.deepStrictEqual(googleGroup.proxies, ['Без VPN (напрямую)', 'Для Gemini', '♻️ Автовыбор', '🌍 Зарубежный сервер']);
 
   const musicGroup = groups.find(g => g.name === '🎵 Spotify / SoundCloud');
   assert.ok(musicGroup, 'Spotify / SoundCloud group must exist');
@@ -369,6 +376,7 @@ async function testAwgSorting() {
 
 async function testSortProxies() {
   assert.strictEqual(build.isCdnProxy({ name: 'Beget_XHTTP', type: 'vless', network: 'xhttp' }), true);
+  assert.strictEqual(build.isCdnProxy({ name: 'DE-XHTTP_10гбит', type: 'vless', network: 'xhttp' }), false, 'bare-metal XHTTP must NOT be demoted as CDN');
   assert.strictEqual(build.isCdnProxy({ name: 'NL_CDN', type: 'vless', network: 'tcp' }), true);
   assert.strictEqual(build.isCdnProxy({ name: 'Beget_БС', type: 'vless', network: 'tcp' }), true);
   assert.strictEqual(build.isCdnProxy({ name: 'RU-whitelist', type: 'vless', network: 'tcp' }), true);
@@ -407,6 +415,79 @@ async function testSortProxies() {
   console.log('ok - CDN detection and proxy ranking verified');
 }
 
+async function testDeduplicateSamePortVless() {
+  const reality = {
+    name: 'DE-VLESS_10гбит',
+    type: 'vless',
+    server: 'de.example.com',
+    port: 443,
+    network: 'tcp',
+    tls: true,
+    servername: 'de.example.com',
+    flow: 'xtls-rprx-vision',
+    'reality-opts': { 'public-key': 'abc', 'short-id': '1234' }
+  };
+  const xhttp = {
+    name: 'DE-XHTTP_10гбит',
+    type: 'vless',
+    server: 'de.example.com',
+    port: 443,
+    network: 'xhttp',
+    tls: true,
+    servername: 'de.example.com',
+    'xhttp-opts': { path: '/secretpath', host: 'de.example.com', mode: 'auto' }
+  };
+  const realityDup = { ...reality, name: 'DE-VLESS_dup' };
+  const result = build.deduplicateProxies([reality, xhttp, realityDup]);
+  assert.strictEqual(result.length, 2, 'Reality Vision and TLS XHTTP on same domain:443 must both survive deduplication');
+  assert.deepStrictEqual(result.map(p => p.name), ['DE-VLESS_10гбит', 'DE-XHTTP_10гбит']);
+  console.log('ok - Same-port VLESS Reality + XHTTP deduplication verified');
+}
+
+async function testSanitizeWireGuard() {
+  const awg3 = build.sanitizeWireGuard({
+    name: 'DE-AWG31',
+    type: 'wireguard',
+    server: '1.2.3.4',
+    port: 48538,
+    'remote-dns-resolve': true,
+    'persistent-keepalive': 25,
+    awgVersion: '3.0',
+    dns: ['172.29.172.254', '1.1.1.1'],
+    'amnezia-wg-option': {
+      version: 3,
+      jc: 4,
+      'header-protection-key': 'abc'
+    }
+  });
+  assert.strictEqual(awg3['remote-dns-resolve'], undefined);
+  assert.strictEqual(awg3['persistent-keepalive'], undefined, 'persistent-keepalive must stay stripped (DPI beacon + battery)');
+  assert.strictEqual(awg3.awgVersion, undefined, 'non-standard awgVersion metadata must be stripped');
+  assert.deepStrictEqual(awg3.dns, ['1.1.1.1']);
+  assert.strictEqual(awg3.mtu, 1280);
+  assert.deepStrictEqual(awg3['ip-stack'], { mode: 'mips', 'congestion-controller': 'bbr3' });
+  assert.strictEqual(awg3['amnezia-wg-option']['rekey-after-time'], '100-115');
+  assert.strictEqual(awg3['amnezia-wg-option']['rekey-timeout'], '4-6');
+  assert.strictEqual(awg3['amnezia-wg-option']['reject-after-time'], '170-180');
+  assert.strictEqual(awg3['amnezia-wg-option']['keepalive-timeout'], '8-12');
+  assert.strictEqual(awg3['amnezia-wg-option']['max-handshake-attempts'], '15-20');
+
+  const awgLegacy = build.sanitizeWireGuard({
+    name: 'SE-AWG2',
+    type: 'wireguard',
+    server: '1.2.3.5',
+    port: 51820,
+    mtu: 1380,
+    'amnezia-wg-option': { jc: 4, s1: 32, s2: 45 }
+  });
+  assert.strictEqual(awgLegacy['persistent-keepalive'], undefined);
+  assert.strictEqual(awgLegacy.mtu, 1380, 'explicit mtu must be preserved');
+  assert.deepStrictEqual(awgLegacy['ip-stack'], { mode: 'mips', 'congestion-controller': 'bbr3' });
+  assert.strictEqual(awgLegacy['amnezia-wg-option']['rekey-after-time'], undefined, 'v3 timers must NOT be added to legacy AWG');
+
+  console.log('ok - WireGuard/AWG client optimizations verified');
+}
+
 async function main() {
   await testDns();
   await testTun();
@@ -419,6 +500,8 @@ async function main() {
   await testUserTimer();
   await testAwgSorting();
   await testSortProxies();
+  await testDeduplicateSamePortVless();
+  await testSanitizeWireGuard();
   console.log('build: all assertions passed');
 }
 
