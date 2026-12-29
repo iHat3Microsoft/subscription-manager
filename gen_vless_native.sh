@@ -645,6 +645,7 @@ xray_cfg = {
         "domainStrategy": "IPIfNonMatch",
         "rules": [
             {"type": "field", "protocol": ["bittorrent"], "outboundTag": "BLOCK"},
+            {"type": "field", "user": ["Me"], "ip": ["geoip:private"], "outboundTag": "DIRECT"},
             {"type": "field", "ip": ["geoip:private"], "outboundTag": "BLOCK"}
         ]
     }

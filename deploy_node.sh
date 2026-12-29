@@ -686,6 +686,7 @@ if [[ "$ENABLE_REALITY" -eq 1 || "$ENABLE_XHTTP" -eq 1 ]]; then
     [[ "$ENABLE_REALITY" -eq 0 ]] && VLESS_ARGS+=(--no-reality)
     [[ "$ENABLE_XHTTP" -eq 0 ]] && VLESS_ARGS+=(--no-xhttp)
     [[ "$ENABLE_HY2" -eq 1 ]] && VLESS_ARGS+=(--with-hy2)
+    [[ "$FORCE" -eq 0 ]] && VLESS_ARGS+=(--skip-existing)
     bash "$SCRIPT_DIR/gen_vless_native.sh" "${VLESS_ARGS[@]}" "$TARGET" "${USERS[@]}"
 else
     echo "[*] Step 2/5: VLESS disabled, skipping."
@@ -700,6 +701,7 @@ if [[ "$ENABLE_HY2" -eq 1 ]]; then
     HY2_ARGS=("${SUB_SSH_ARGS[@]}" --hy2-port 443 --out-dir "$OUT_DIR" --out-name "$OUT_NAME" --out-suffix "_hy2")
     [[ -n "$DOMAIN" ]] && HY2_ARGS+=(--domain "$DOMAIN")
     [[ -n "$EMAIL" ]] && HY2_ARGS+=(--email "$EMAIL")
+    [[ "$FORCE" -eq 0 ]] && HY2_ARGS+=(--skip-existing)
     # Reuse the certbot cert & local decoy site if Nginx/VLESS was deployed
     if [[ "$ENABLE_REALITY" -eq 1 || "$ENABLE_XHTTP" -eq 1 ]]; then
         HY2_ARGS+=(--tls-cert /etc/hysteria/fullchain.pem --tls-key /etc/hysteria/privkey.pem --masquerade-url "http://127.0.0.1:4124")
@@ -807,7 +809,14 @@ echo "[*] Step 5/5: Configuring UFW firewall and running health check..."
 SSH_ALLOW_PORT="${SSH_PORT:-}"
 ssh_sudo "set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-command -v ufw >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=300 install -y -qq ufw
+if ! command -v ufw >/dev/null 2>&1; then
+    apt-get -o DPkg::Lock::Timeout=300 update -qq || true
+    apt-get -o DPkg::Lock::Timeout=300 install -y -qq ufw || true
+fi
+if ! command -v ufw >/dev/null 2>&1; then
+    echo '[remote][warn] ufw package is unavailable on this OS image; skipping UFW setup and continuing.'
+    exit 0
+fi
 MAIN_NIC=\"\$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1); exit}')\"
 
 ufw default deny incoming >/dev/null
