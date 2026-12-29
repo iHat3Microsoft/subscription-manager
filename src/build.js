@@ -351,10 +351,20 @@ function httpProxyProvider(url, providerPath) {
   };
 }
 
-function buildProxyProviders(ruProviderUrl, foreignProviderUrl) {
+const GEMINI_EXCLUDE_PATTERN = '(10гбит-Hy2|Нидерланды2awg|Нидерланды\\s*\\[VLESS\\s*-\\s*tcp\\])';
+const GEMINI_EXCLUDE_FILTER = `(?i)${GEMINI_EXCLUDE_PATTERN}`;
+const GEMINI_EXCLUDE_REGEX = new RegExp(GEMINI_EXCLUDE_PATTERN, 'i');
+
+function buildProxyProviders(ruProviderUrl, foreignProviderUrl, youtubeProviderUrl) {
+  const ytUrl =
+    youtubeProviderUrl ||
+    (String(foreignProviderUrl || '').endsWith('_foreign.yaml')
+      ? String(foreignProviderUrl).replace(/_foreign\.yaml$/, '_youtube.yaml')
+      : foreignProviderUrl);
   return {
     ru_servers: httpProxyProvider(ruProviderUrl, './proxy-providers/ru_servers.yaml'),
-    foreign_servers: httpProxyProvider(foreignProviderUrl, './proxy-providers/foreign_servers.yaml')
+    foreign_servers: httpProxyProvider(foreignProviderUrl, './proxy-providers/foreign_servers.yaml'),
+    youtube_servers: httpProxyProvider(ytUrl, './proxy-providers/youtube_servers.yaml')
   };
 }
 
@@ -380,8 +390,19 @@ function buildProxyGroups() {
       interval: 120,
       timeout: 3000,
       'max-failed-times': 2,
-      'exclude-filter': '(?i)(10гбит-Hy2|Нидерланды2awg|Нидерланды\\s*\\[VLESS\\s*-\\s*tcp\\])',
+      'exclude-filter': GEMINI_EXCLUDE_FILTER,
       use: ['foreign_servers']
+    },
+    {
+      name: 'Для YouTube',
+      type: 'fallback',
+      hidden: true,
+      lazy: true,
+      url: 'https://www.gstatic.com/generate_204',
+      interval: 120,
+      timeout: 3000,
+      'max-failed-times': 2,
+      use: ['youtube_servers']
     },
     {
       name: '♻️ Автовыбор РФ',
@@ -439,7 +460,7 @@ function buildProxyGroups() {
       name: '▶️ YouTube',
       type: 'select',
       icon: 'https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/YouTube.png',
-      proxies: ['🌍 Зарубежный сервер', '♻️ Сначала РФ', 'Без VPN (напрямую)'],
+      proxies: ['Для YouTube', '🌍 Зарубежный сервер', '♻️ Сначала РФ', 'Без VPN (напрямую)'],
       use: ['ru_servers', 'foreign_servers']
     },
     {
@@ -1048,7 +1069,7 @@ function generateConfig(userName, ruProviderUrl, foreignProviderUrl, excludePack
     dns: buildDns(),
     tun: buildTun(excludePackages, options),
     sniffer: buildSniffer(),
-    'proxy-providers': buildProxyProviders(ruProviderUrl, foreignProviderUrl),
+    'proxy-providers': buildProxyProviders(ruProviderUrl, foreignProviderUrl, options.youtubeProviderUrl),
     'proxy-groups': buildProxyGroups(options),
     'rule-providers': buildRuleProviders(options),
     rules: buildRules(options)
@@ -1368,6 +1389,79 @@ function sanitizeWireGuard(p) {
   return p;
 }
 
+const HAS_FLAG_EMOJI_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
+
+const COUNTRY_FLAG_RULES = [
+  { flag: '🇳🇱', re: /(нидерланд|голланд|nether|holland|amsterdam)/i, iso: 'NL' },
+  { flag: '🇩🇪', re: /(герман|франкфурт|берлин|мюнхен|germany|frankfurt|berlin|munich)/i, iso: 'DE' },
+  { flag: '🇸🇪', re: /(швец|стокгольм|sweden|stockholm)/i, iso: 'SE' },
+  { flag: '🇫🇮', re: /(финлянд|хельсинк|finland|helsinki)/i, iso: 'FI' },
+  { flag: '🇵🇱', re: /(польш|варшав|poland|warsaw)/i, iso: 'PL' },
+  { flag: '🇷🇺', re: /(росси|москв|питер|спб|казан|новосиб|екатеринбург|бегет|russia|moscow|beget)/i, iso: 'RU' },
+  { flag: '🇺🇸', re: /(сша|америк|нью-йорк|usa|america|newyork|dallas|miami|ashburn|seattle)/i, iso: 'US' },
+  { flag: '🇬🇧', re: /(великобрит|англи|лондон|britain|england|london)/i, iso: 'UK|GB' },
+  { flag: '🇫🇷', re: /(франц|париж|france|paris)/i, iso: 'FR' },
+  { flag: '🇨🇭', re: /(швейцар|цюрих|switzerland|zurich)/i, iso: 'CH' },
+  { flag: '🇦🇹', re: /(австри|вена|austria|vienna)/i, iso: 'AT' },
+  { flag: '🇨🇿', re: /(чехи|праг|czech|prague)/i, iso: 'CZ' },
+  { flag: '🇪🇪', re: /(эстон|таллин|estonia|tallinn)/i, iso: 'EE' },
+  { flag: '🇱🇻', re: /(латв|рига|latvia|riga)/i, iso: 'LV' },
+  { flag: '🇱🇹', re: /(литв|вильнюс|lithuania|vilnius)/i, iso: 'LT' },
+  { flag: '🇳🇴', re: /(норвег|осло|norway|oslo)/i, iso: 'NO' },
+  { flag: '🇹🇷', re: /(турц|стамбул|turkey|istanbul)/i, iso: 'TR' },
+  { flag: '🇰🇿', re: /(казахстан|алмат|астан|kazakhstan|almaty|astana)/i, iso: 'KZ' },
+  { flag: '🇸🇬', re: /(сингапур|singapore)/i, iso: 'SG' },
+  { flag: '🇯🇵', re: /(япон|токио|japan|tokyo)/i, iso: 'JP' },
+  { flag: '🇭🇰', re: /(гонконг|hongkong|hong[\s_-]?kong)/i, iso: 'HK' },
+  { flag: '🇰🇷', re: /(коре|сеул|korea|seoul)/i, iso: 'KR' },
+  { flag: '🇨🇦', re: /(канад|торонто|canada|toronto)/i, iso: 'CA' },
+  { flag: '🇮🇹', re: /(итал|милан|italy|milan)/i, iso: 'IT' },
+  { flag: '🇪🇸', re: /(испан|мадрид|spain|madrid)/i, iso: 'ES' },
+  { flag: '🇮🇪', re: /(ирланд|дублин|ireland|dublin)/i, iso: 'IE' },
+  { flag: '🇧🇪', re: /(бельг|брюссел|belgium|brussels)/i, iso: 'BE' },
+  { flag: '🇧🇬', re: /(болгар|софи|bulgaria|sofia)/i, iso: 'BG' },
+  { flag: '🇷🇴', re: /(румын|бухарест|romania|bucharest)/i, iso: 'RO' },
+  { flag: '🇺🇦', re: /(украин|киев|ukraine|kyiv)/i, iso: 'UA' },
+  { flag: '🇲🇩', re: /(молдов|кишин|moldova|chisinau)/i, iso: 'MD' },
+  { flag: '🇬🇪', re: /(груз|тбилис|georgia|tbilisi)/i, iso: 'GE' },
+  { flag: '🇦🇲', re: /(армен|ереван|armenia|yerevan)/i, iso: 'AM' },
+  { flag: '🇦🇪', re: /(оаэ|дуба|dubai|uae)/i, iso: 'AE' }
+].map(r => ({
+  flag: r.flag,
+  re: r.re,
+  isoRe: new RegExp(`(?<![A-Za-zА-Яа-яЁё])(?:${r.iso})(?![A-Za-zА-Яа-яЁё])`)
+}));
+
+function detectCountryFlag(name, defaultFlag = '') {
+  const s = String(name || '').trim();
+  if (!s || HAS_FLAG_EMOJI_RE.test(s)) return '';
+  for (const rule of COUNTRY_FLAG_RULES) {
+    if (rule.re.test(s) || rule.isoRe.test(s)) return rule.flag;
+  }
+  return defaultFlag;
+}
+
+function addCountryFlag(p, defaultFlag = '') {
+  if (!p || typeof p !== 'object' || !p.name) return p;
+  const flag = detectCountryFlag(p.name, defaultFlag);
+  if (!flag) return p;
+  return { ...p, name: `${flag} ${p.name}` };
+}
+
+function sortYoutubeProxies(foreignProxies) {
+  const excluded = [];
+  const rest = [];
+  for (const p of foreignProxies || []) {
+    const name = String((p && p.name) || '');
+    if (GEMINI_EXCLUDE_REGEX.test(name)) {
+      excluded.push(p);
+    } else {
+      rest.push(p);
+    }
+  }
+  return [...excluded, ...rest];
+}
+
 // Process all users in the data directory
 async function buildAll(overrideArg) {
   if (!fs.existsSync(DATA_DIR)) {
@@ -1432,8 +1526,9 @@ async function buildAll(overrideArg) {
     ruProxies = ruProxies.map(sanitizeWireGuard).filter(isValidProxy);
     foreignProxies = foreignProxies.map(sanitizeWireGuard).filter(isValidProxy);
 
-    ruProxies = deduplicateProxies(ruProxies);
-    foreignProxies = deduplicateProxies(foreignProxies);
+    ruProxies = deduplicateProxies(ruProxies).map(p => addCountryFlag(p, '🇷🇺'));
+    foreignProxies = deduplicateProxies(foreignProxies).map(p => addCountryFlag(p));
+    const youtubeProxies = sortYoutubeProxies(foreignProxies);
 
     if (ruProxies.length === 0 && foreignProxies.length === 0) {
       console.log(`[Warning] No proxies found for user ${user}. Skipping.`);
@@ -1442,6 +1537,7 @@ async function buildAll(overrideArg) {
 
     const ruPath = path.join(PROVIDERS_DIR, `${token}_ru.yaml`);
     const foreignPath = path.join(PROVIDERS_DIR, `${token}_foreign.yaml`);
+    const youtubePath = path.join(PROVIDERS_DIR, `${token}_youtube.yaml`);
     const ruAwgPath = path.join(PROVIDERS_DIR, `${token}_ru_awg.yaml`);
     const foreignAwgPath = path.join(PROVIDERS_DIR, `${token}_foreign_awg.yaml`);
     const configPath = path.join(CONFIGS_DIR, `${token}`);
@@ -1452,11 +1548,16 @@ async function buildAll(overrideArg) {
     // Write Providers
     fs.writeFileSync(ruPath, yaml.dump({ proxies: ruProxies }, { indent: 2, lineWidth: -1 }));
     fs.writeFileSync(foreignPath, yaml.dump({ proxies: foreignProxies }, { indent: 2, lineWidth: -1 }));
+    fs.writeFileSync(youtubePath, yaml.dump({ proxies: youtubeProxies }, { indent: 2, lineWidth: -1 }));
 
     const isIos = isIosUser(userDir);
     const userPackages = isIos ? [] : ruPackages;
     const adblockMode = getAdblockPreference(userDir, isIos);
-    const userOptions = { ios: isIos, adblock: adblockMode };
+    const userOptions = {
+      ios: isIos,
+      adblock: adblockMode,
+      youtubeProviderUrl: `${BASE_URL}/providers/${token}_youtube.yaml`
+    };
 
     // Write Master Config
     const rawMaster = generateConfig(
@@ -1509,6 +1610,9 @@ module.exports = {
   getProxyDedupKey,
   deduplicateProxies,
   sanitizeWireGuard,
+  detectCountryFlag,
+  addCountryFlag,
+  sortYoutubeProxies,
   buildDns,
   buildTun,
   buildSniffer,

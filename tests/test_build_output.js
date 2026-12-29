@@ -121,6 +121,16 @@ async function testProxyGroups() {
   assert.ok(geminiRe.test('Нидерланды2awg'), 'Для Gemini must exclude Нидерланды2awg');
   assert.ok(geminiRe.test('10гбит-Hy2'), 'Для Gemini must exclude 10гбит-Hy2');
 
+  const ytFallback = groups.find(g => g.name === 'Для YouTube');
+  assert.ok(ytFallback, 'Для YouTube fallback group must exist');
+  assert.strictEqual(ytFallback.type, 'fallback');
+  assert.strictEqual(ytFallback.hidden, true);
+  assert.deepStrictEqual(ytFallback.use, ['youtube_servers']);
+
+  const ytGroup = groups.find(g => g.name === '▶️ YouTube');
+  assert.ok(ytGroup, 'YouTube select group must exist');
+  assert.deepStrictEqual(ytGroup.proxies, ['Для YouTube', '🌍 Зарубежный сервер', '♻️ Сначала РФ', 'Без VPN (напрямую)']);
+
   const googleGroup = groups.find(g => g.name === '🔎 Google');
   assert.deepStrictEqual(googleGroup.proxies, ['Без VPN (напрямую)', 'Для Gemini', '♻️ Автовыбор', '🌍 Зарубежный сервер']);
 
@@ -488,6 +498,44 @@ async function testSanitizeWireGuard() {
   console.log('ok - WireGuard/AWG client optimizations verified');
 }
 
+async function testCountryFlagsAndYoutubeOrder() {
+  assert.strictEqual(build.addCountryFlag({ name: 'Германия21-XHTTP_10гбит' }).name, '🇩🇪 Германия21-XHTTP_10гбит');
+  assert.strictEqual(build.addCountryFlag({ name: 'Нидерланды2awg' }).name, '🇳🇱 Нидерланды2awg');
+  assert.strictEqual(build.addCountryFlag({ name: '🇳🇱 Нидерланды [VLESS - tcp]' }).name, '🇳🇱 Нидерланды [VLESS - tcp]', 'must not double-prepend flag');
+  assert.strictEqual(build.addCountryFlag({ name: 'Швеция-Hy2_10гбит' }).name, '🇸🇪 Швеция-Hy2_10гбит');
+  assert.strictEqual(build.addCountryFlag({ name: 'Финляндия-AWG' }).name, '🇫🇮 Финляндия-AWG');
+  assert.strictEqual(build.addCountryFlag({ name: 'Польша-AWG' }).name, '🇵🇱 Польша-AWG');
+  assert.strictEqual(build.addCountryFlag({ name: 'DE_VLESS' }).name, '🇩🇪 DE_VLESS');
+  assert.strictEqual(build.addCountryFlag({ name: 'Beget_XHTTP' }).name, '🇷🇺 Beget_XHTTP');
+  assert.strictEqual(build.addCountryFlag({ name: 'vds' }, '🇷🇺').name, '🇷🇺 vds');
+  assert.strictEqual(build.addCountryFlag({ name: '10гбит-Hy2' }).name, '10гбит-Hy2', 'generic name without country must stay clean');
+  assert.strictEqual(build.addCountryFlag({ name: 'test-node-vless' }).name, 'test-node-vless', 'must not false-match lowercase ISO codes');
+
+  const foreign = [
+    { name: '🇸🇪 Швеция-Hy2_10гбит' },
+    { name: '🇩🇪 Германия21-XHTTP_10гбит' },
+    { name: '10гбит-Hy2' },
+    { name: '🇳🇱 Нидерланды [VLESS - tcp]' },
+    { name: '🇫🇮 Финляндия-AWG' },
+    { name: '🇳🇱 Нидерланды2awg' }
+  ];
+  const ytOrdered = build.sortYoutubeProxies(foreign).map(p => p.name);
+  assert.deepStrictEqual(ytOrdered, [
+    '10гбит-Hy2',
+    '🇳🇱 Нидерланды [VLESS - tcp]',
+    '🇳🇱 Нидерланды2awg',
+    '🇸🇪 Швеция-Hy2_10гбит',
+    '🇩🇪 Германия21-XHTTP_10гбит',
+    '🇫🇮 Финляндия-AWG'
+  ]);
+
+  const providers = build.buildProxyProviders('https://sub.k3k.lol/providers/abc_ru.yaml', 'https://sub.k3k.lol/providers/abc_foreign.yaml');
+  assert.strictEqual(providers.youtube_servers.url, 'https://sub.k3k.lol/providers/abc_youtube.yaml');
+  assert.strictEqual(providers.youtube_servers.path, './proxy-providers/youtube_servers.yaml');
+
+  console.log('ok - Country flags and YouTube priority ordering verified');
+}
+
 async function main() {
   await testDns();
   await testTun();
@@ -502,6 +550,7 @@ async function main() {
   await testSortProxies();
   await testDeduplicateSamePortVless();
   await testSanitizeWireGuard();
+  await testCountryFlagsAndYoutubeOrder();
   console.log('build: all assertions passed');
 }
 
