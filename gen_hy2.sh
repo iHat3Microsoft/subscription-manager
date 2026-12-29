@@ -196,7 +196,11 @@ COMMON_OPTS=(
     -o ControlPersist=5m
     -o ControlPath="$TMPDIR/ssh_mux_%C"
     -o StrictHostKeyChecking=accept-new
-    -o ConnectTimeout=15
+    -o ConnectTimeout=20
+    -o ConnectionAttempts=5
+    -o ServerAliveInterval=15
+    -o ServerAliveCountMax=6
+    -o TCPKeepAlive=yes
 )
 
 SSH_OPTS=("${COMMON_OPTS[@]}")
@@ -218,7 +222,21 @@ if [[ -n "$IDENTITY" ]]; then
 fi
 
 ssh_remote() {
-    "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+    local attempt=1 rc=0 can_retry=1
+    [[ -p /dev/stdin || -f /dev/stdin ]] && can_retry=0
+    while true; do
+        set +e
+        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+        rc=$?
+        set -e
+        if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
+            return "$rc"
+        fi
+        echo "[warn] SSH connection dropped (attempt ${attempt}/4); retrying in 3s..." >&2
+        rm -f "$TMPDIR"/ssh_mux_* 2>/dev/null || true
+        sleep 3
+        attempt=$((attempt + 1))
+    done
 }
 
 # sudo support: ask password once, pipe to sudo -S for all privileged commands
@@ -585,8 +603,19 @@ LOCAL_SERVER_CONF="$TMPDIR/config.yaml"
     fi
 } > "$LOCAL_SERVER_CONF"
 
-# Upload and apply config on server without creating a world-readable /tmp file
-ssh_sudo "umask 077; cat > /etc/hysteria/config.yaml" < "$LOCAL_SERVER_CONF"
+# Upload and apply config on server without creating a world-readable /tmp file (with retry on flaky network)
+for _hy2_try in 1 2 3 4; do
+    if ssh_sudo "umask 077; cat > /etc/hysteria/config.yaml" < "$LOCAL_SERVER_CONF"; then
+        break
+    elif [[ "$_hy2_try" -lt 4 ]]; then
+        echo "[warn] Hysteria config upload dropped (attempt ${_hy2_try}/4); retrying in 3s..." >&2
+        rm -f "$TMPDIR"/ssh_mux_* 2>/dev/null || true
+        sleep 3
+    else
+        echo "[!] Failed to upload /etc/hysteria/config.yaml after 4 attempts." >&2
+        exit 1
+    fi
+done
 ssh_sudo "chown -R hysteria:hysteria /etc/hysteria 2>/dev/null || true; chmod 640 /etc/hysteria/config.yaml"
 
 # Restart hysteria service

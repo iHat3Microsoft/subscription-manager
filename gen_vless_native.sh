@@ -187,7 +187,11 @@ COMMON_OPTS=(
     -o ControlPersist=5m
     -o ControlPath="$TMPDIR/ssh_mux_%C"
     -o StrictHostKeyChecking=accept-new
-    -o ConnectTimeout=15
+    -o ConnectTimeout=20
+    -o ConnectionAttempts=5
+    -o ServerAliveInterval=15
+    -o ServerAliveCountMax=6
+    -o TCPKeepAlive=yes
 )
 
 SSH_OPTS=("${COMMON_OPTS[@]}")
@@ -209,11 +213,38 @@ if [[ -n "$IDENTITY" ]]; then
 fi
 
 ssh_remote() {
-    "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+    local attempt=1 rc=0 can_retry=1
+    [[ -p /dev/stdin || -f /dev/stdin ]] && can_retry=0
+    while true; do
+        set +e
+        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+        rc=$?
+        set -e
+        if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
+            return "$rc"
+        fi
+        echo "[warn] SSH connection dropped (attempt ${attempt}/4); retrying in 3s..." >&2
+        rm -f "$TMPDIR"/ssh_mux_* 2>/dev/null || true
+        sleep 3
+        attempt=$((attempt + 1))
+    done
 }
 
 scp_to_remote() {
-    "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$1" "$TARGET:$2"
+    local attempt=1 rc=0
+    while true; do
+        set +e
+        "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$1" "$TARGET:$2"
+        rc=$?
+        set -e
+        if [[ "$rc" -eq 0 || "$attempt" -ge 4 ]]; then
+            return "$rc"
+        fi
+        echo "[warn] SCP transfer dropped (attempt ${attempt}/4); retrying in 3s..." >&2
+        rm -f "$TMPDIR"/ssh_mux_* 2>/dev/null || true
+        sleep 3
+        attempt=$((attempt + 1))
+    done
 }
 
 REMOTE_IS_ROOT=0

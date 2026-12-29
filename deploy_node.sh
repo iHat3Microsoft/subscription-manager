@@ -270,7 +270,11 @@ COMMON_OPTS=(
     -o ControlPersist=5m
     -o ControlPath="$TMPDIR/ssh_mux_%C"
     -o StrictHostKeyChecking=accept-new
-    -o ConnectTimeout=15
+    -o ConnectTimeout=20
+    -o ConnectionAttempts=5
+    -o ServerAliveInterval=15
+    -o ServerAliveCountMax=6
+    -o TCPKeepAlive=yes
 )
 SSH_OPTS=("${COMMON_OPTS[@]}")
 SCP_OPTS=("${COMMON_OPTS[@]}")
@@ -289,7 +293,24 @@ if [[ -n "$IDENTITY" ]]; then
 fi
 
 ssh_remote() {
-    "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+    local attempt=1 rc=0
+    local can_retry=1
+    if [[ -p /dev/stdin || -f /dev/stdin ]]; then
+        can_retry=0
+    fi
+    while true; do
+        set +e
+        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
+        rc=$?
+        set -e
+        if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
+            return "$rc"
+        fi
+        echo "[warn] SSH connection dropped (attempt ${attempt}/4); retrying in 3s..." >&2
+        rm -f "$TMPDIR"/ssh_mux_* 2>/dev/null || true
+        sleep 3
+        attempt=$((attempt + 1))
+    done
 }
 
 sq() {
@@ -597,7 +618,8 @@ elif [[ "$NO_UPLOAD" -eq 1 ]]; then
 else
     echo "[*] Reading users from $NETHER_HOST:$DATA_DIR..."
     mapfile -t USERS < <(
-        ssh "$NETHER_HOST" "cd $(sq "$DATA_DIR") && find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort"
+        ssh -o ConnectTimeout=20 -o ConnectionAttempts=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=6 \
+            "$NETHER_HOST" "cd $(sq "$DATA_DIR") && find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | LC_ALL=C sort"
     )
 fi
 
@@ -884,56 +906,114 @@ if [[ "$NO_UPLOAD" -eq 1 ]]; then
 fi
 
 echo
-echo "[*] Uploading generated keys to $NETHER_HOST:$DATA_DIR/<user>/$CATEGORY/..."
+echo "[*] Uploading generated keys to $NETHER_HOST:$DATA_DIR/<user>/$CATEGORY/ (single-stream tar)..."
 NETHER_TMP_SSH="$(mktemp -d)"
 NETHER_SSH_OPTS=(
     -o ControlMaster=auto
     -o ControlPath="$NETHER_TMP_SSH/mux.sock"
     -o ControlPersist=5m
     -o StrictHostKeyChecking=accept-new
+    -o ConnectTimeout=20
+    -o ConnectionAttempts=5
+    -o ServerAliveInterval=15
+    -o ServerAliveCountMax=6
+    -o TCPKeepAlive=yes
 )
-ssh_nether() {
-    ssh "${NETHER_SSH_OPTS[@]}" "$NETHER_HOST" "$@"
-}
 
-upload_one() {
+# Stage all files locally so we send all users in ONE resilient SSH connection instead of 100+ round-trips
+UPLOAD_STAGE="$NETHER_TMP_SSH/stage"
+UPLOAD_TAR="$NETHER_TMP_SSH/upload.tar"
+mkdir -p "$UPLOAD_STAGE"
+STAGED_COUNT=0
+
+stage_one() {
     local local_file="$1" user="$2" remote_fname="$3"
     [[ -s "$local_file" ]] || return 0
-    local remote_dir="$DATA_DIR/$user/$CATEGORY"
-    local remote_dst="$remote_dir/$remote_fname"
-    local remote_tmp="$remote_dir/.${remote_fname}.tmp.$$"
-
-    if [[ "$FORCE" -eq 1 ]]; then
-        ssh_nether "set -e; mkdir -p $(sq "$remote_dir")"
-        ssh_nether "set -e; umask 077; cat > $(sq "$remote_tmp")" < "$local_file"
-        ssh_nether "set -e; mv -f $(sq "$remote_tmp") $(sq "$remote_dst")"
-    else
-        if ssh_nether "test -e $(sq "$remote_dst")"; then
-            echo "    [SKIP] $user/$CATEGORY/$remote_fname (exists)"
-            return 0
-        fi
-        ssh_nether "set -e; mkdir -p $(sq "$remote_dir")"
-        ssh_nether "set -e; umask 077; cat > $(sq "$remote_tmp")" < "$local_file"
-        ssh_nether "set -e; mv $(sq "$remote_tmp") $(sq "$remote_dst")"
-    fi
-    echo "    [OK] $user -> $remote_dst"
+    mkdir -p "$UPLOAD_STAGE/$user/$CATEGORY"
+    cp "$local_file" "$UPLOAD_STAGE/$user/$CATEGORY/$remote_fname"
+    chmod 600 "$UPLOAD_STAGE/$user/$CATEGORY/$remote_fname"
+    STAGED_COUNT=$((STAGED_COUNT + 1))
 }
 
 for u in "${USERS[@]}"; do
-    [[ "$ENABLE_HY2" -eq 1 ]]     && upload_one "$OUT_DIR/$OUT_NAME/${u}_hy2.txt"   "$u" "$FNAME_HY2"
-    [[ "$ENABLE_REALITY" -eq 1 ]] && upload_one "$OUT_DIR/$OUT_NAME/${u}_vless.txt" "$u" "$FNAME_VLESS"
-    [[ "$ENABLE_XHTTP" -eq 1 ]]   && upload_one "$OUT_DIR/$OUT_NAME/${u}_xhttp.txt" "$u" "$FNAME_XHTTP"
-    [[ "$ENABLE_AWG" -eq 1 ]]     && upload_one "$OUT_DIR/$OUT_NAME/${u}_awg.conf"  "$u" "$FNAME_AWG"
+    [[ "$ENABLE_HY2" -eq 1 ]]     && stage_one "$OUT_DIR/$OUT_NAME/${u}_hy2.txt"   "$u" "$FNAME_HY2"
+    [[ "$ENABLE_REALITY" -eq 1 ]] && stage_one "$OUT_DIR/$OUT_NAME/${u}_vless.txt" "$u" "$FNAME_VLESS"
+    [[ "$ENABLE_XHTTP" -eq 1 ]]   && stage_one "$OUT_DIR/$OUT_NAME/${u}_xhttp.txt" "$u" "$FNAME_XHTTP"
+    [[ "$ENABLE_AWG" -eq 1 ]]     && stage_one "$OUT_DIR/$OUT_NAME/${u}_awg.conf"  "$u" "$FNAME_AWG"
 done
 
-ssh "${NETHER_SSH_OPTS[@]}" -O exit "$NETHER_HOST" 2>/dev/null || true
-rm -rf "$NETHER_TMP_SSH"
+if [[ "$STAGED_COUNT" -gt 0 ]]; then
+    tar -C "$UPLOAD_STAGE" -cf "$UPLOAD_TAR" .
+    REMOTE_UNPACK_CMD="set -euo pipefail
+umask 077
+STG=\"\$(mktemp -d)\"
+trap 'rm -rf \"\$STG\"' EXIT
+tar -C \"\$STG\" -xf -
+DATA_ROOT=$(sq "$DATA_DIR")
+FORCE_FLAG=$(sq "$FORCE")
+cd \"\$STG\"
+find . -type f | LC_ALL=C sort | while IFS= read -r rel; do
+    rel=\"\${rel#./}\"
+    dst=\"\$DATA_ROOT/\$rel\"
+    mkdir -p \"\$(dirname \"\$dst\")\"
+    if [ \"\$FORCE_FLAG\" != '1' ] && [ -e \"\$dst\" ]; then
+        echo \"    [SKIP] \$rel (exists)\"
+    else
+        mv -f \"\$STG/\$rel\" \"\$dst\"
+        chmod 600 \"\$dst\"
+        echo \"    [OK] \$rel\"
+    fi
+done"
+
+    UPLOAD_ATTEMPT=1
+    while true; do
+        set +e
+        ssh "${NETHER_SSH_OPTS[@]}" "$NETHER_HOST" "bash -c $(printf '%q' "$REMOTE_UNPACK_CMD")" < "$UPLOAD_TAR"
+        URC=$?
+        set -e
+        if [[ "$URC" -eq 0 ]]; then
+            break
+        elif [[ "$URC" -eq 255 && "$UPLOAD_ATTEMPT" -lt 4 ]]; then
+            echo "[warn] Upload to $NETHER_HOST dropped (attempt ${UPLOAD_ATTEMPT}/4); retrying in 3s..." >&2
+            rm -f "$NETHER_TMP_SSH/mux.sock" 2>/dev/null || true
+            sleep 3
+            UPLOAD_ATTEMPT=$((UPLOAD_ATTEMPT + 1))
+        else
+            rm -rf "$NETHER_TMP_SSH"
+            exit "$URC"
+        fi
+    done
+else
+    echo "[!] No generated key files found to upload."
+fi
 
 if [[ "$SKIP_BUILD" -eq 1 ]]; then
+    ssh "${NETHER_SSH_OPTS[@]}" -O exit "$NETHER_HOST" 2>/dev/null || true
+    rm -rf "$NETHER_TMP_SSH"
     echo "[+] Upload done (--skip-build)."
     exit 0
 fi
 
 echo
 echo "[*] Running $BUILD_CMD on $NETHER_HOST..."
-ssh -tt "$NETHER_HOST" "bash -ic $(sq "cd $(sq "$DATA_DIR") && $BUILD_CMD")"
+BUILD_ATTEMPT=1
+while true; do
+    set +e
+    ssh "${NETHER_SSH_OPTS[@]}" -tt "$NETHER_HOST" "bash -ic $(sq "cd $(sq "$DATA_DIR") && $BUILD_CMD")"
+    BRC=$?
+    set -e
+    if [[ "$BRC" -eq 0 ]]; then
+        break
+    elif [[ "$BRC" -eq 255 && "$BUILD_ATTEMPT" -lt 4 ]]; then
+        echo "[warn] SSH to $NETHER_HOST dropped during $BUILD_CMD (attempt ${BUILD_ATTEMPT}/4); retrying in 3s..." >&2
+        rm -f "$NETHER_TMP_SSH/mux.sock" 2>/dev/null || true
+        sleep 3
+        BUILD_ATTEMPT=$((BUILD_ATTEMPT + 1))
+    else
+        ssh "${NETHER_SSH_OPTS[@]}" -O exit "$NETHER_HOST" 2>/dev/null || true
+        rm -rf "$NETHER_TMP_SSH"
+        exit "$BRC"
+    fi
+done
+ssh "${NETHER_SSH_OPTS[@]}" -O exit "$NETHER_HOST" 2>/dev/null || true
+rm -rf "$NETHER_TMP_SSH"
