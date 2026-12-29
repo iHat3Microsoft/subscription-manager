@@ -1392,12 +1392,12 @@ function sanitizeWireGuard(p) {
 const HAS_FLAG_EMOJI_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
 
 const COUNTRY_FLAG_RULES = [
-  { flag: '🇳🇱', re: /(нидерланд|голланд|nether|holland|amsterdam)/i, iso: 'NL' },
+  { flag: '🇳🇱', re: /(нидерланд|голланд|nether|holland|amsterdam|10гбит-hy2)/i, iso: 'NL' },
   { flag: '🇩🇪', re: /(герман|франкфурт|берлин|мюнхен|germany|frankfurt|berlin|munich)/i, iso: 'DE' },
   { flag: '🇸🇪', re: /(швец|стокгольм|sweden|stockholm)/i, iso: 'SE' },
   { flag: '🇫🇮', re: /(финлянд|хельсинк|finland|helsinki)/i, iso: 'FI' },
   { flag: '🇵🇱', re: /(польш|варшав|poland|warsaw)/i, iso: 'PL' },
-  { flag: '🇷🇺', re: /(росси|москв|питер|спб|казан|новосиб|екатеринбург|бегет|russia|moscow|beget)/i, iso: 'RU' },
+  { flag: '🇷🇺', re: /(росси|москв|мск|питер|спб|казан|новосиб|екатеринбург|бегет|russia|moscow|beget)/i, iso: 'RU' },
   { flag: '🇺🇸', re: /(сша|америк|нью-йорк|usa|america|newyork|dallas|miami|ashburn|seattle)/i, iso: 'US' },
   { flag: '🇬🇧', re: /(великобрит|англи|лондон|britain|england|london)/i, iso: 'UK|GB' },
   { flag: '🇫🇷', re: /(франц|париж|france|paris)/i, iso: 'FR' },

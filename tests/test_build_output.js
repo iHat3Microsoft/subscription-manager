@@ -508,20 +508,23 @@ async function testCountryFlagsAndYoutubeOrder() {
   assert.strictEqual(build.addCountryFlag({ name: 'DE_VLESS' }).name, '🇩🇪 DE_VLESS');
   assert.strictEqual(build.addCountryFlag({ name: 'Beget_XHTTP' }).name, '🇷🇺 Beget_XHTTP');
   assert.strictEqual(build.addCountryFlag({ name: 'vds' }, '🇷🇺').name, '🇷🇺 vds');
-  assert.strictEqual(build.addCountryFlag({ name: '10гбит-Hy2' }).name, '10гбит-Hy2', 'generic name without country must stay clean');
+  assert.strictEqual(build.addCountryFlag({ name: '10гбит-Hy2' }).name, '🇳🇱 10гбит-Hy2');
+  assert.strictEqual(build.addCountryFlag({ name: 'Москва' }).name, '🇷🇺 Москва');
+  assert.strictEqual(build.addCountryFlag({ name: 'МоскваHy2' }).name, '🇷🇺 МоскваHy2');
+  assert.strictEqual(build.addCountryFlag({ name: 'generic-node' }).name, 'generic-node', 'generic name without country must stay clean');
   assert.strictEqual(build.addCountryFlag({ name: 'test-node-vless' }).name, 'test-node-vless', 'must not false-match lowercase ISO codes');
 
   const foreign = [
     { name: '🇸🇪 Швеция-Hy2_10гбит' },
     { name: '🇩🇪 Германия21-XHTTP_10гбит' },
-    { name: '10гбит-Hy2' },
+    { name: '🇳🇱 10гбит-Hy2' },
     { name: '🇳🇱 Нидерланды [VLESS - tcp]' },
     { name: '🇫🇮 Финляндия-AWG' },
     { name: '🇳🇱 Нидерланды2awg' }
   ];
   const ytOrdered = build.sortYoutubeProxies(foreign).map(p => p.name);
   assert.deepStrictEqual(ytOrdered, [
-    '10гбит-Hy2',
+    '🇳🇱 10гбит-Hy2',
     '🇳🇱 Нидерланды [VLESS - tcp]',
     '🇳🇱 Нидерланды2awg',
     '🇸🇪 Швеция-Hy2_10гбит',
