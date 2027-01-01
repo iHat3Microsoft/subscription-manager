@@ -62,6 +62,7 @@ NO_UPLOAD_EXPLICIT=0
 SKIP_BUILD=0
 SKIP_BUILD_EXPLICIT=0
 FORCE=0
+OVERWRITE_UPLOAD=0
 AUTO_YES=0
 DRY_RUN=0
 
@@ -135,7 +136,7 @@ while [[ $# -gt 0 ]]; do
         -i|--identity)  IDENTITY="${2:?missing identity}"; shift 2 ;;
         -p|--port)      SSH_PORT="${2:?missing ssh port}"; shift 2 ;;
         --password)     USE_SSHPASS=1; shift ;;
-        --force)        FORCE=1; shift ;;
+        --force)        FORCE=1; OVERWRITE_UPLOAD=1; shift ;;
         -y|--yes)       AUTO_YES=1; shift ;;
         --dry-run)      DRY_RUN=1; shift ;;
         -h|--help)      usage; exit 0 ;;
@@ -528,9 +529,10 @@ fi
 if [[ "$AUTO_YES" -eq 0 && "$NO_UPLOAD_EXPLICIT" -eq 0 && -z "$USERS_OVERRIDE" ]] && have_tty; then
     echo
     echo "Кому выдать ключи и что делать после деплоя:"
-    echo "  1) Всем юзерам с $NETHER_HOST + залить в подписку + buildvpn"
-    echo "  2) Всем юзерам с $NETHER_HOST + залить БЕЗ buildvpn"
-    echo "  3) Тестовый режим (только локально, без $NETHER_HOST и buildvpn)"
+    echo "  1) Всем юзерам с $NETHER_HOST + залить новые ключи + buildvpn"
+    echo "  2) Всем юзерам с $NETHER_HOST + ПЕРЕЗАПИСАТЬ существующие ключи на $NETHER_HOST + buildvpn"
+    echo "  3) Всем юзерам с $NETHER_HOST + залить БЕЗ buildvpn"
+    echo "  4) Тестовый режим (только локально, без $NETHER_HOST и buildvpn)"
     PUB_CHOICE="$(read_prompt "Выбор [1]: ")"
     case "${PUB_CHOICE:-1}" in
         1)
@@ -539,9 +541,14 @@ if [[ "$AUTO_YES" -eq 0 && "$NO_UPLOAD_EXPLICIT" -eq 0 && -z "$USERS_OVERRIDE" ]
             ;;
         2)
             NO_UPLOAD=0
-            SKIP_BUILD=1
+            OVERWRITE_UPLOAD=1
+            [[ "$SKIP_BUILD_EXPLICIT" -eq 0 ]] && SKIP_BUILD=0
             ;;
         3)
+            NO_UPLOAD=0
+            SKIP_BUILD=1
+            ;;
+        4)
             NO_UPLOAD=1
             SKIP_BUILD=1
             ask USERS_OVERRIDE "Тестовые юзеры (через пробел)" "testuser"
@@ -956,7 +963,7 @@ STG=\"\$(mktemp -d)\"
 trap 'rm -rf \"\$STG\"' EXIT
 tar -C \"\$STG\" -xf -
 DATA_ROOT=$(sq "$DATA_DIR")
-FORCE_FLAG=$(sq "$FORCE")
+FORCE_FLAG=$(sq "$OVERWRITE_UPLOAD")
 cd \"\$STG\"
 find . -type f | LC_ALL=C sort | while IFS= read -r rel; do
     rel=\"\${rel#./}\"
