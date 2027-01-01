@@ -1,11 +1,4 @@
 payload:
-# 4PDA (форум и зеркала)
-- DOMAIN-KEYWORD,4pda
-- DOMAIN-SUFFIX,4pda.to
-- DOMAIN-SUFFIX,4pda.ru
-- DOMAIN-SUFFIX,4pda.org
-- DOMAIN-SUFFIX,4pda.club
-- DOMAIN-SUFFIX,4pda.info
 # Хабр (habrahabr, hubr, geektimes)
 - DOMAIN-KEYWORD,habr
 - DOMAIN-SUFFIX,habrahabr.ru

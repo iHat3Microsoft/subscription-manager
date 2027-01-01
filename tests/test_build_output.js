@@ -95,13 +95,13 @@ async function testProxyGroups() {
   const foreignGroup = groups.find(g => g.name === '🌍 Зарубежный сервер');
   assert.deepStrictEqual(foreignGroup.proxies, ['♻️ Автовыбор', '⚡ Параллельно']);
 
-  for (const name of ['♻️ Автовыбор', '♻️ Автовыбор РФ', '♻️ Сначала РФ', '⚡ Параллельно']) {
+  for (const name of ['♻️ Автовыбор', 'Для Gemini', 'Для YouTube', '♻️ Автовыбор РФ', '♻️ Сначала РФ', '⚡ Параллельно']) {
     const g = groups.find(item => item.name === name);
     assert.ok(g, `${name} group must exist`);
     assert.strictEqual(g.interval, 120, `${name} interval must be 120`);
-    assert.strictEqual(g.timeout, 3000, `${name} timeout must be 3000`);
-    assert.strictEqual(g['max-failed-times'], 2, `${name} max-failed-times must be 2`);
-    assert.strictEqual(g.url, 'https://www.gstatic.com/generate_204', `${name} health-check URL must stay gstatic`);
+    assert.strictEqual(g.timeout, 5000, `${name} timeout must be 5000`);
+    assert.strictEqual(g['max-failed-times'], 3, `${name} max-failed-times must be 3`);
+    assert.strictEqual(g.url, 'http://www.gstatic.com/generate_204', `${name} health-check URL must use HTTP gstatic`);
   }
 
   const aiGroup = groups.find(g => g.name === '🤖 AI (Нейронки)');

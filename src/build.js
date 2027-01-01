@@ -336,6 +336,8 @@ function isAwgProxy(p) {
   return String(p.type || '').toLowerCase() === 'wireguard';
 }
 
+const HEALTH_CHECK_URL = 'http://www.gstatic.com/generate_204';
+
 function httpProxyProvider(url, providerPath) {
   return {
     type: 'http',
@@ -346,7 +348,7 @@ function httpProxyProvider(url, providerPath) {
       enable: true,
       lazy: true,
       interval: 180,
-      url: 'https://www.gstatic.com/generate_204'
+      url: HEALTH_CHECK_URL
     }
   };
 }
@@ -375,10 +377,10 @@ function buildProxyGroups() {
       type: 'fallback',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       use: ['foreign_servers']
     },
     {
@@ -386,10 +388,10 @@ function buildProxyGroups() {
       type: 'fallback',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       'exclude-filter': GEMINI_EXCLUDE_FILTER,
       use: ['foreign_servers']
     },
@@ -398,10 +400,10 @@ function buildProxyGroups() {
       type: 'fallback',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       use: ['youtube_servers']
     },
     {
@@ -409,10 +411,10 @@ function buildProxyGroups() {
       type: 'fallback',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       use: ['ru_servers']
     },
     {
@@ -420,10 +422,10 @@ function buildProxyGroups() {
       type: 'fallback',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       proxies: ['♻️ Автовыбор РФ', '♻️ Автовыбор']
     },
     {
@@ -432,10 +434,10 @@ function buildProxyGroups() {
       strategy: 'sticky-sessions',
       hidden: true,
       lazy: true,
-      url: 'https://www.gstatic.com/generate_204',
+      url: HEALTH_CHECK_URL,
       interval: 120,
-      timeout: 3000,
-      'max-failed-times': 2,
+      timeout: 5000,
+      'max-failed-times': 3,
       'exclude-filter': '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
       use: ['foreign_servers']
     }

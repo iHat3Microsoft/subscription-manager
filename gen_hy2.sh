@@ -501,28 +501,26 @@ if [[ "$USE_SELF_SIGNED" -eq 1 ]]; then
     fi"
 fi
 
-# Step 3: Read existing userpass from /etc/hysteria/config.yaml (if any)
+# Step 3: Read existing userpass from downloaded /etc/hysteria/config.yaml (parsed locally — avoids shell quoting traps)
 EXISTING_USERS_FILE="$TMPDIR/existing_users.tsv"
-ssh_sudo "if [ -f /etc/hysteria/config.yaml ]; then
-    python3 - <<'PY'
+if [[ -s "$EXISTING_CONFIG_TMP" ]]; then
+    python3 - "$EXISTING_CONFIG_TMP" <<'PY' > "$EXISTING_USERS_FILE"
 import re, sys
-try:
-    with open('/etc/hysteria/config.yaml', 'r', encoding='utf-8', errors='ignore') as f:
-        in_userpass = False
-        for line in f:
-            if re.match(r'^\s*userpass:\s*$', line):
-                in_userpass = True
-                continue
-            if in_userpass:
-                m = re.match(r'^\s{4,}([A-Za-z0-9._-]+)\s*:\s*[\"\\\']?([^\"\\\'\s]+)[\"\\\']?', line)
-                if m:
-                    print(f'{m.group(1)}\t{m.group(2)}')
-                elif re.match(r'^\S', line) or (re.match(r'^\s{1,2}\S', line) and not line.strip().startswith('#')):
-                    in_userpass = False
-except Exception:
-    pass
+
+in_userpass = False
+with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
+    for line in f:
+        if re.match(r"^\s*userpass:\s*$", line):
+            in_userpass = True
+            continue
+        if in_userpass:
+            m = re.match(r"""^\s{4,}([A-Za-z0-9._-]+)\s*:\s*["']?([^"'\s]+)["']?""", line)
+            if m:
+                print(f"{m.group(1)}\t{m.group(2)}")
+            elif re.match(r"^\S", line) or (re.match(r"^\s{1,2}\S", line) and not line.strip().startswith("#")):
+                in_userpass = False
 PY
-fi" > "$EXISTING_USERS_FILE" 2>/dev/null || true
+fi
 
 declare -A USER_PASSWORDS=()
 if [[ -f "$EXISTING_USERS_FILE" ]]; then
@@ -639,7 +637,7 @@ for u in "${USERS[@]}"; do
     OUT_FILE="$OUT_DIR/$OUT_SUBDIR/${u}${OUT_SUFFIX}.txt"
     INFO_FILE="$OUT_DIR/$OUT_SUBDIR/${u}${OUT_SUFFIX}.info"
 
-    if [[ -e "$OUT_FILE" && "$FORCE" -eq 0 && "$SKIP_EXISTING" -eq 1 ]]; then
+    if [[ -e "$OUT_FILE" && "$FORCE" -eq 0 && "$SKIP_EXISTING" -eq 1 ]] && grep -Fq ":${PASS}@" "$OUT_FILE" 2>/dev/null; then
         echo "    Skipping existing local output for $u"
         continue
     fi
