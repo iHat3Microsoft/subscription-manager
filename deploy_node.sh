@@ -508,9 +508,17 @@ if [[ "$NEED_DOMAIN" -eq 1 ]]; then
     fi
 fi
 
-DEFAULT_LABEL="${DOMAIN:-$TARGET}"
-DEFAULT_LABEL="${DEFAULT_LABEL#*@}"
-ask LABEL "Название сервера в подписке (напр. Германия21)" "$DEFAULT_LABEL"
+if [[ -z "$LABEL" ]]; then
+    if [[ "$AUTO_YES" -eq 0 ]] && have_tty; then
+        while [[ -z "$LABEL" ]]; do
+            LABEL="$(read_prompt "Название сервера в подписке (со страной, напр. Финляндия или Германия21): ")"
+            [[ -z "$LABEL" ]] && echo "[!] Введите название сервера (чтобы не подставился голый домен/алиас)."
+        done
+    else
+        DEFAULT_LABEL="${DOMAIN:-$TARGET}"
+        LABEL="${DEFAULT_LABEL#*@}"
+    fi
+fi
 if [[ "$AUTO_YES" -eq 0 && -z "$SPEED" ]] && have_tty; then
     echo
     echo "Суффикс скорости (влияет на сортировку в подписке):"
