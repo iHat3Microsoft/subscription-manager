@@ -880,7 +880,7 @@ function buildAwgOption(parsed, version) {
 
 function collectAwgOptions(getOrObj, rawVersion = '') {
   const get = typeof getOrObj === 'function' ? getOrObj : awgLookup(getOrObj);
-  const hasV15 = get('I1') !== undefined;
+  const hasV15 = ['I1', 'I2', 'I3', 'I4', 'I5'].some(k => get(k) !== undefined);
 
   const parsed = {};
   for (const spec of AWG_FIELD_SPECS) {

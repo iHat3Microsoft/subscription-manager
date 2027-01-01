@@ -539,6 +539,299 @@ async function testCountryFlagsAndYoutubeOrder() {
   console.log('ok - Country flags and YouTube priority ordering verified');
 }
 
+function assertValidMihomoCps(cpsStr, label) {
+  assert.strictEqual(typeof cpsStr, 'string', `${label}: must be string`);
+  assert.ok(cpsStr.length > 0 && cpsStr.length <= 3500, `${label}: invalid CPS length ${cpsStr.length}`);
+  assert.strictEqual(/<c\b/i.test(cpsStr), false, `${label}: must NOT contain <c> tag (crashes Mihomo v1.19.34)`);
+  assert.strictEqual(cpsStr.includes('#'), false, `${label}: must NOT contain #`);
+  const tokenRe = /<(?:b 0x(?:[0-9a-f]{2})+|r \d+|rc \d+|rd \d+|t)>/gi;
+  const stripped = cpsStr.replace(tokenRe, '');
+  assert.strictEqual(stripped, '', `${label}: invalid CPS grammar remainder: ${stripped}`);
+}
+
+async function testAwg3MskObfuscation() {
+  const baseServerAwg3 = {
+    name: '🇩🇪 Германия-AWG',
+    type: 'wireguard',
+    server: '198.51.100.10',
+    port: 48538,
+    ip: '10.9.9.2',
+    'private-key': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    'public-key': 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=',
+    mtu: 1280,
+    udp: true,
+    'amnezia-wg-option': {
+      version: 3,
+      jc: 6,
+      jmin: 89,
+      jmax: 339,
+      s1: 44,
+      s2: 121,
+      s3: 29,
+      s4: 22,
+      h1: 1,
+      h2: 2,
+      h3: 3,
+      h4: 4,
+      i1: '<r 128>',
+      i2: '<r 64>',
+      'header-protection-key': 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=',
+      'content-padding-addition': '32-128',
+      'random-trailers': true,
+      'disable-cookies': true
+    }
+  };
+
+  const seenPresets = new Set();
+  const seenI1 = new Set();
+  for (let i = 0; i < build.AWG3_MSK_PRESET_NAMES.length; i++) {
+    const obfs = build.buildAwg3MskObfuscation(`token123:s${i + 1}:198.51.100.10:48538`, i);
+    seenPresets.add(obfs.presetName);
+    const out = build.applyAwg3Obfuscation(baseServerAwg3, `token123:s${i + 1}:198.51.100.10:48538`, i);
+    const opt = out['amnezia-wg-option'];
+
+    // Server-matched fields MUST stay identical
+    assert.strictEqual(opt.version, 3);
+    assert.strictEqual(opt.s1, 44);
+    assert.strictEqual(opt.s2, 121);
+    assert.strictEqual(opt.s3, 29);
+    assert.strictEqual(opt.s4, 22);
+    assert.strictEqual(opt.h1, 1);
+    assert.strictEqual(opt.h2, 2);
+    assert.strictEqual(opt.h3, 3);
+    assert.strictEqual(opt.h4, 4);
+    assert.strictEqual(opt['header-protection-key'], 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=');
+
+    // Unsafe v3.1 flags MUST be stripped
+    assert.strictEqual(opt['random-trailers'], undefined, 'random-trailers must stay OFF (85-133x throughput drop + handshake mismatch)');
+    assert.strictEqual(opt['disable-cookies'], undefined);
+
+    // Mobile-safe Moscow TSPU limits
+    assert.strictEqual(opt.jc, 3, 'jc must be 3 for Moscow mobile TSPU compatibility');
+    assert.ok(opt.jmin >= 30 && opt.jmin <= 48, `jmin out of range: ${opt.jmin}`);
+    assert.ok(opt.jmax > opt.jmin && opt.jmax <= 110, `jmax out of range: ${opt.jmax}`);
+    assert.strictEqual(opt['reject-after-time'], '170-180');
+
+    // CPS validation
+    assert.ok(opt.i1, `preset ${obfs.presetName} must emit i1`);
+    seenI1.add(opt.i1);
+    for (const k of ['i1', 'i2', 'i3', 'i4', 'i5']) {
+      if (opt[k] !== undefined) assertValidMihomoCps(opt[k], `${obfs.presetName}.${k}`);
+    }
+    if (obfs.presetName === 'dns-reply-bivlked' || obfs.presetName === 'dtls12-mistgate' || obfs.presetName === 'stun-bare-mistgate') {
+      assert.strictEqual(opt.i2, undefined, `${obfs.presetName} must clear stale i2`);
+    }
+    if (obfs.presetName === 'webrtc-stun-dtls') {
+      assert.ok(opt.i1 && opt.i2 && !opt.i3, 'webrtc-stun-dtls must have i1 + i2 only');
+    }
+    if (obfs.presetName === 'dns-query-triplet-mistgate') {
+      assert.ok(opt.i1 && opt.i2 && opt.i3 && !opt.i4, 'dns-query-triplet must have i1..i3');
+    }
+
+    // Determinism check
+    const out2 = build.applyAwg3Obfuscation(baseServerAwg3, `token123:s${i + 1}:198.51.100.10:48538`, i);
+    assert.deepStrictEqual(out, out2, 'AWG 3.1 obfuscation must be deterministic for same seed');
+  }
+
+  assert.strictEqual(seenPresets.size, 5, 'all 5 MSK presets must be exercised');
+  assert.ok(seenI1.size >= 3, 'presets must produce diverse I1 signatures');
+
+  // Legacy AWG v2 must NOT be mutated by applyAwg3Obfuscation
+  const legacyAwg = {
+    name: 'Legacy-AWG',
+    type: 'wireguard',
+    server: '198.51.100.11',
+    port: 51820,
+    'amnezia-wg-option': { jc: 4, jmin: 40, jmax: 70, s1: 30, s2: 40 }
+  };
+  assert.deepStrictEqual(build.applyAwg3Obfuscation(legacyAwg, 'seed', 0), legacyAwg);
+
+  console.log('ok - AWG 3.1 MSK obfuscation presets verified (all 5 presets, CPS grammar, mobile bounds, determinism)');
+}
+
+async function testMergeSlotProxiesAndCounter() {
+  const base = [
+    { name: '🇳🇱 10гбит-Hy2', type: 'hysteria2', server: 'nl.example.com', port: 443 },
+    { name: '🇩🇪 Германия-AWG', type: 'wireguard', server: '198.51.100.10', port: 48538, 'private-key': 'KEY_BASE', ip: '10.9.9.2' },
+    { name: '🇫🇮 Финляндия-AWG', type: 'wireguard', server: '198.51.100.20', port: 49000, 'private-key': 'KEY_FI', ip: '10.9.9.2' }
+  ];
+  const slotOverride = [
+    { name: '🇩🇪 Германия-AWG', type: 'wireguard', server: '198.51.100.10', port: 48538, 'private-key': 'KEY_SLOT_2', ip: '10.9.9.102' }
+  ];
+  const merged = build.mergeSlotProxies(base, slotOverride);
+  assert.strictEqual(merged.length, 3, 'slot override must replace matching server:port without duplicates');
+  const de = merged.find(p => p.server === '198.51.100.10');
+  const fi = merged.find(p => p.server === '198.51.100.20');
+  assert.strictEqual(de['private-key'], 'KEY_SLOT_2');
+  assert.strictEqual(de.ip, '10.9.9.102');
+  assert.strictEqual(fi['private-key'], 'KEY_FI', 'non-overridden AWG node must stay untouched');
+
+  // Test ops/slot-counter.js HTTP behavior & path-traversal rejection
+  const http = require('http');
+  const { createSlotCounterServer } = require('../ops/slot-counter');
+  const tmpRoot = path.join(__dirname, 'tmp_slot_counter_test');
+  const cfgDir = path.join(tmpRoot, 'configs');
+  const stateFile = path.join(tmpRoot, 'state.json');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  const tok = '0123456789abcdef0123456789abcdef';
+  for (let i = 1; i <= 5; i++) {
+    fs.writeFileSync(path.join(cfgDir, `${tok}_s${i}`), 'mode: rule\n');
+  }
+  const srv = createSlotCounterServer({ configsDir: cfgDir, stateFile });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  const reqJson = (urlPath) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: urlPath }, res => {
+      let body = '';
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+    }).on('error', reject);
+  });
+
+  try {
+    // Sequence starts at 2 -> 3 -> 4 -> 5 -> 1 -> 2 (avoids bare Android s1 collision)
+    const seq = [];
+    for (let i = 0; i < 6; i++) {
+      const r = await reqJson(`/slot/${tok}`);
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.total, 5);
+      seq.push(r.body.slot);
+    }
+    assert.deepStrictEqual(seq, [2, 3, 4, 5, 1, 2]);
+
+    // Non-slot token returns slot: 0
+    const noSlots = await reqJson('/slot/fedcba9876543210fedcba9876543210');
+    assert.strictEqual(noSlots.status, 200);
+    assert.strictEqual(noSlots.body.slot, 0);
+
+    // Path traversal / invalid paths MUST be rejected with 404
+    for (const badPath of ['/slot/../etc/passwd', '/slot/foo.bar.baz', '/slot/short', '/configs/abc']) {
+      const bad = await reqJson(badPath);
+      assert.strictEqual(bad.status, 404, `must reject ${badPath} with 404`);
+    }
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  console.log('ok - Slot merge and slot-counter HTTP security verified');
+}
+
+async function testEndToEndMultiSlotBuild() {
+  const os = require('os');
+  const yaml = require('js-yaml');
+  const { execFileSync } = require('child_process');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'subman-slots-e2e-'));
+  const dataDir = path.join(tmpRoot, 'data');
+  const publicDir = path.join(tmpRoot, 'public');
+
+  const mkAwg = (privKey, ip) => [
+    '[Interface]',
+    `PrivateKey = ${privKey}`,
+    `Address = ${ip}/32`,
+    'Jc = 6', 'Jmin = 89', 'Jmax = 339',
+    'S1 = 44', 'S2 = 121', 'S3 = 29', 'S4 = 22',
+    'H1 = 1', 'H2 = 2', 'H3 = 3', 'H4 = 4',
+    'I1 = <r 128>',
+    'HeaderProtectionKey = CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=',
+    'ContentPaddingAddition = 32-128',
+    '',
+    '[Peer]',
+    'PublicKey = aB9cDeFgHiJkLmNoPqRsTuVwXyZ0123456789+AbCdE=',
+    'Endpoint = 198.51.100.10:48538',
+    'AllowedIPs = 0.0.0.0/0'
+  ].join('\n');
+
+  try {
+    // Seed cached ru-app-list so test works completely offline
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, '.ru-app-list.yaml'), 'payload:\n  - PROCESS-NAME,ru.sberbankmobile\n');
+
+    // User 1: Me (has 5 slots on Germany AWG + 1 non-slot Hy2 node)
+    const meDir = path.join(dataDir, 'Me');
+    fs.mkdirSync(path.join(meDir, 'foreign'), { recursive: true });
+    const meToken = '11111111111111111111111111111111';
+    fs.writeFileSync(path.join(meDir, 'token.txt'), meToken);
+    fs.writeFileSync(path.join(meDir, 'foreign', 'Германия-Hy2.txt'), 'hysteria2://testpw@de.example.com:443/?sni=de.example.com#DE-Hy2\n');
+    fs.writeFileSync(path.join(meDir, 'foreign', 'Германия-AWG.conf'), mkAwg('cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y0E=', '10.9.9.2'));
+
+    const slotKeys = [
+      ['cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y1E=', '10.9.9.11'],
+      ['cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y2E=', '10.9.9.12'],
+      ['cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y3E=', '10.9.9.13'],
+      ['cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y4E=', '10.9.9.14'],
+      ['cF9hV1h2WjN5N2s4TjlxMk01YjZyOEgxdVozd1I5Y5E=', '10.9.9.15']
+    ];
+    for (let i = 0; i < 5; i++) {
+      const sDir = path.join(meDir, 'slots', `s${i + 1}`, 'foreign');
+      fs.mkdirSync(sDir, { recursive: true });
+      fs.writeFileSync(path.join(sDir, 'Германия-AWG.conf'), mkAwg(slotKeys[i][0], slotKeys[i][1]));
+    }
+
+    // User 2: PlainUser (NO slots — must remain 100% untouched by test mode)
+    const plainDir = path.join(dataDir, 'PlainUser');
+    fs.mkdirSync(path.join(plainDir, 'foreign'), { recursive: true });
+    const plainToken = '22222222222222222222222222222222';
+    fs.writeFileSync(path.join(plainDir, 'token.txt'), plainToken);
+    fs.writeFileSync(path.join(plainDir, 'foreign', 'Германия-Hy2.txt'), 'hysteria2://otherpw@de.example.com:443/?sni=de.example.com#DE-Hy2\n');
+
+    execFileSync(process.execPath, [path.join(__dirname, '..', 'src', 'build.js'), 'test'], {
+      env: {
+        ...process.env,
+        BASE_URL: 'https://sub.example.test',
+        TEST_USER: 'Me',
+        SUBMAN_DATA_DIR: dataDir,
+        SUBMAN_PUBLIC_DIR: publicDir
+      },
+      stdio: 'pipe'
+    });
+
+    // PlainUser must NOT be touched in test mode
+    assert.strictEqual(fs.existsSync(path.join(publicDir, 'configs', plainToken)), false, 'buildvpn test must not touch other users');
+
+    // Base config for Me must still exist
+    assert.ok(fs.existsSync(path.join(publicDir, 'configs', meToken)), 'base config must exist');
+
+    // All 5 slot configs + providers must exist with unique keys, unique IPs, and diverse obfuscation
+    const seenPrivKeys = new Set();
+    const seenIps = new Set();
+    const seenCpsFingerprints = new Set();
+    for (let i = 1; i <= 5; i++) {
+      const cfgPath = path.join(publicDir, 'configs', `${meToken}_s${i}`);
+      const provPath = path.join(publicDir, 'providers', `${meToken}_s${i}_foreign.yaml`);
+      const ytPath = path.join(publicDir, 'providers', `${meToken}_s${i}_youtube.yaml`);
+      assert.ok(fs.existsSync(cfgPath), `missing ${cfgPath}`);
+      assert.ok(fs.existsSync(provPath), `missing ${provPath}`);
+      assert.ok(fs.existsSync(ytPath), `missing ${ytPath}`);
+
+      const master = yaml.load(fs.readFileSync(cfgPath, 'utf8'));
+      assert.strictEqual(master['proxy-providers'].foreign_servers.url, `https://sub.example.test/providers/${meToken}_s${i}_foreign.yaml`);
+      assert.strictEqual(master['proxy-providers'].youtube_servers.url, `https://sub.example.test/providers/${meToken}_s${i}_youtube.yaml`);
+      assert.strictEqual(master['proxy-providers'].ru_servers.url, `https://sub.example.test/providers/${meToken}_ru.yaml`);
+
+      const prov = yaml.load(fs.readFileSync(provPath, 'utf8'));
+      assert.strictEqual(prov.proxies.length, 2, `slot s${i} must have Hy2 + overridden Germany AWG (no duplicate)`);
+      const awg = prov.proxies.find(p => p.type === 'wireguard');
+      assert.ok(awg, `slot s${i} must include Germany AWG`);
+      assert.strictEqual(awg['private-key'], slotKeys[i - 1][0]);
+      assert.strictEqual(awg.ip, slotKeys[i - 1][1]);
+      assert.strictEqual(awg['amnezia-wg-option'].jc, 3);
+      assert.strictEqual(awg['amnezia-wg-option']['random-trailers'], undefined);
+      seenPrivKeys.add(awg['private-key']);
+      seenIps.add(awg.ip);
+      const opt = awg['amnezia-wg-option'];
+      seenCpsFingerprints.add([opt.i1 || '', opt.i2 || '', opt.i3 || ''].join('|'));
+    }
+
+    assert.strictEqual(seenPrivKeys.size, 5, 'all 5 slots must have distinct private keys');
+    assert.strictEqual(seenIps.size, 5, 'all 5 slots must have distinct tunnel IPs');
+    assert.strictEqual(seenCpsFingerprints.size, 5, 'all 5 slots must receive 5 distinct MSK obfuscation profiles');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+  console.log('ok - End-to-end multi-slot buildvpn test verified');
+}
+
 async function main() {
   await testDns();
   await testTun();
@@ -554,6 +847,9 @@ async function main() {
   await testDeduplicateSamePortVless();
   await testSanitizeWireGuard();
   await testCountryFlagsAndYoutubeOrder();
+  await testAwg3MskObfuscation();
+  await testMergeSlotProxiesAndCounter();
+  await testEndToEndMultiSlotBuild();
   console.log('build: all assertions passed');
 }
 

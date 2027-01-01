@@ -1,0 +1,20 @@
+[Unit]
+Description=Subscription Manager AWG Auto-Slot Counter (localhost only)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/subscription-manager
+ExecStart=/usr/bin/node /opt/subscription-manager/ops/slot-counter.js
+Environment=SUBMAN_ROOT=/opt/subscription-manager
+Environment=SLOT_BIND_HOST=127.0.0.1
+Environment=SLOT_BIND_PORT=8787
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/subscription-manager/data
+
+[Install]
+WantedBy=multi-user.target

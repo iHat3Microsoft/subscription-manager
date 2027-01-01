@@ -4,8 +4,8 @@ const crypto = require('crypto');
 const yaml = require('js-yaml');
 const parsers = require('./parsers');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const DATA_DIR = process.env.SUBMAN_DATA_DIR ? path.resolve(process.env.SUBMAN_DATA_DIR) : path.join(__dirname, '..', 'data');
+const PUBLIC_DIR = process.env.SUBMAN_PUBLIC_DIR ? path.resolve(process.env.SUBMAN_PUBLIC_DIR) : path.join(__dirname, '..', 'public');
 const PROVIDERS_DIR = path.join(PUBLIC_DIR, 'providers');
 const CONFIGS_DIR = path.join(PUBLIC_DIR, 'configs');
 
@@ -1362,6 +1362,214 @@ const AWG_V3_CLIENT_TIMER_DEFAULTS = {
   'max-handshake-attempts': '15-20'
 };
 
+// ============================================================
+// Deterministic MSK-tested AWG 3.1 client-side obfuscation
+// (verified against amneziawg-linux-kernel-module & Mihomo v1.19.34):
+// - ONLY touches unidirectional TX fields: i1..i5, jc/jmin/jmax,
+//   content-padding-addition, and v3 client timers.
+// - NEVER touches server-matched fields: s1..s4, h1..h4,
+//   header-protection-key, random-trailers, disable-cookies.
+// - Strictly uses CPS tags <b>, <r>, <rc>, <rd>, <t> (NO <c>,
+//   which crashes metacubex/amneziawg-go).
+// - Enforces Moscow mobile TSPU limits: jc=3, jmin 30..48, jmax <= 110.
+// ============================================================
+const AWG3_MSK_PRESET_NAMES = [
+  'dns-reply-bivlked',
+  'dtls12-mistgate',
+  'webrtc-stun-dtls',
+  'stun-bare-mistgate',
+  'dns-query-triplet-mistgate'
+];
+
+// RFC 6347 DTLS 1.2 ClientHello (147 B exact: 13B record + 12B hs + 122B body)
+const AWG3_DTLS12_CLIENT_HELLO =
+  '<b 0x16feff000000000000000000860100007a000000000000007afefd><t><r 28>' +
+  '<b 0x00000014c02bc02fcca9cca8c00ac009c013c014002f00350100003c000e000700040001000700000a00080006001d00170018000b00020100000d001200100403080404010503080505010806060100170000ff01000100>';
+
+// RFC 5389 bare STUN Binding Request (20 B exact, magic cookie 0x2112a442)
+const AWG3_STUN_BARE = '<b 0x000100002112a442><r 12>';
+
+// Neutral global CDN/vendor domains for DNS query mimicry (avoid .ru to foreign VPS)
+const AWG3_NEUTRAL_DNS_DOMAINS = [
+  'fonts.gstatic.com',
+  'download.windowsupdate.com',
+  'cdnjs.cloudflare.com',
+  'cdn.jsdelivr.net',
+  'ajax.googleapis.com',
+  'update.googleapis.com',
+  's3.amazonaws.com',
+  'msedge.api.cdp.microsoft.com'
+];
+
+const AWG3_DNS_TTLS_HEX = ['0000003c', '0000012c', '00000384', '00000e10'];
+const AWG3_DNS_ANSWER_PREFIXES = [
+  [17, 253],
+  [198, 51],
+  [203, 0],
+  [104, 18],
+  [151, 101]
+];
+
+function encodeDnsQnameHex(domain) {
+  let hex = '';
+  for (const label of String(domain).toLowerCase().split('.')) {
+    if (!label) continue;
+    const buf = Buffer.from(label, 'ascii');
+    hex += buf.length.toString(16).padStart(2, '0') + buf.toString('hex');
+  }
+  return hex + '00';
+}
+
+function toHexByte(n) {
+  return (n & 0xff).toString(16).padStart(2, '0');
+}
+
+function buildAwg3MskObfuscation(seedInput, forcedPresetIndex = null) {
+  const hash = crypto.createHash('sha256').update(String(seedInput)).digest();
+  const u8 = idx => hash[idx % hash.length];
+  const presetIndex =
+    Number.isInteger(forcedPresetIndex) && forcedPresetIndex >= 0
+      ? forcedPresetIndex % AWG3_MSK_PRESET_NAMES.length
+      : u8(0) % AWG3_MSK_PRESET_NAMES.length;
+  const presetName = AWG3_MSK_PRESET_NAMES[presetIndex];
+
+  const cps = {};
+  if (presetName === 'dns-reply-bivlked') {
+    const anCount = (u8(1) % 2) + 1; // 1 or 2 A records
+    const labelLen = 20 + (u8(2) % 43); // 20..62
+    const ttlHex = AWG3_DNS_TTLS_HEX[u8(3) % AWG3_DNS_TTLS_HEX.length];
+    const [p1, p2] = AWG3_DNS_ANSWER_PREFIXES[u8(4) % AWG3_DNS_ANSWER_PREFIXES.length];
+    let answersHex = '';
+    for (let i = 0; i < anCount; i++) {
+      const o3 = 1 + ((u8(5 + i * 2) % 250));
+      const o4 = 1 + ((u8(6 + i * 2) % 250));
+      answersHex += `c00c00010001${ttlHex}0004${toHexByte(p1)}${toHexByte(p2)}${toHexByte(o3)}${toHexByte(o4)}`;
+    }
+    cps.i1 =
+      `<r 2><b 0x85800001000${anCount}00000000${toHexByte(labelLen)}>` +
+      `<rc ${labelLen}>` +
+      `<b 0x0463646e730669636c6f756403636f6d0000010001${answersHex}>`;
+  } else if (presetName === 'dtls12-mistgate') {
+    cps.i1 = AWG3_DTLS12_CLIENT_HELLO;
+  } else if (presetName === 'webrtc-stun-dtls') {
+    cps.i1 = AWG3_STUN_BARE;
+    cps.i2 = AWG3_DTLS12_CLIENT_HELLO;
+  } else if (presetName === 'stun-bare-mistgate') {
+    cps.i1 = AWG3_STUN_BARE;
+  } else {
+    // dns-query-triplet-mistgate (RFC 1035 + EDNS0: A, AAAA, HTTPS type 65, shuffled)
+    const domain = AWG3_NEUTRAL_DNS_DOMAINS[u8(1) % AWG3_NEUTRAL_DNS_DOMAINS.length];
+    const qnameHex = encodeDnsQnameHex(domain);
+    const ednsUdpSize = (u8(2) & 1) === 0 ? '04d0' : '1000'; // 1232 or 4096
+    const qtypes = ['0001', '001c', '0041'];
+    // Deterministic Fisher-Yates shuffle of the 3 query types
+    for (let i = qtypes.length - 1; i > 0; i--) {
+      const j = u8(3 + i) % (i + 1);
+      [qtypes[i], qtypes[j]] = [qtypes[j], qtypes[i]];
+    }
+    qtypes.forEach((qt, idx) => {
+      cps[`i${idx + 1}`] = `<r 2><b 0x01000001000000000001${qnameHex}${qt}0001000029${ednsUdpSize}000000000000>`;
+    });
+  }
+
+  // Mobile-safe Moscow TSPU junk bounds (Tele2: Jc=3 >95%; Yota: Jmax <= 110)
+  const jc = 3;
+  const jmin = 30 + (u8(10) % 19); // 30..48
+  const jmaxSpread = 30 + (u8(11) % 33); // 30..62
+  const jmax = Math.min(jmin + jmaxSpread, 110);
+
+  // Unidirectional TX transport padding (server trims to inner IP length)
+  const cpaLo = 16 + (u8(12) % 17); // 16..32
+  const cpaHi = 72 + (u8(13) % 49); // 72..120
+
+  // Gentle client timer jitter within safe kernel bounds (reject-after-time <= 180!)
+  const rekeyLo = 98 + (u8(14) % 8); // 98..105
+  const rekeyHi = rekeyLo + 10 + (u8(15) % 6); // 108..120 (clamped <= 118)
+  const clampedRekeyHi = Math.min(rekeyHi, 118);
+
+  return {
+    presetName,
+    jc,
+    jmin,
+    jmax,
+    cps,
+    'content-padding-addition': `${cpaLo}-${cpaHi}`,
+    'rekey-after-time': `${rekeyLo}-${clampedRekeyHi}`,
+    'rekey-timeout': '4-6',
+    'reject-after-time': '170-180',
+    'keepalive-timeout': '8-12',
+    'max-handshake-attempts': '15-20'
+  };
+}
+
+function applyAwg3Obfuscation(p, seedInput, forcedPresetIndex = null) {
+  if (!p || p.type !== 'wireguard') return p;
+  const awg = p['amnezia-wg-option'];
+  if (!awg || typeof awg !== 'object' || Number(awg.version) !== 3) return p;
+
+  const obfs = buildAwg3MskObfuscation(seedInput, forcedPresetIndex);
+  const nextAwg = { ...awg };
+
+  // Clear previous client-side CPS packets before applying the new preset
+  for (const k of ['i1', 'i2', 'i3', 'i4', 'i5']) {
+    delete nextAwg[k];
+  }
+  for (const [k, v] of Object.entries(obfs.cps)) {
+    nextAwg[k] = v;
+  }
+
+  nextAwg.jc = obfs.jc;
+  nextAwg.jmin = obfs.jmin;
+  nextAwg.jmax = obfs.jmax;
+  nextAwg['content-padding-addition'] = obfs['content-padding-addition'];
+  nextAwg['rekey-after-time'] = obfs['rekey-after-time'];
+  nextAwg['rekey-timeout'] = obfs['rekey-timeout'];
+  nextAwg['reject-after-time'] = obfs['reject-after-time'];
+  nextAwg['keepalive-timeout'] = obfs['keepalive-timeout'];
+  nextAwg['max-handshake-attempts'] = obfs['max-handshake-attempts'];
+
+  // Never enable random-trailers or disable-cookies client-side
+  delete nextAwg['random-trailers'];
+  delete nextAwg['disable-cookies'];
+
+  return { ...p, 'amnezia-wg-option': nextAwg };
+}
+
+function discoverUserSlots(userDir) {
+  const slotsDir = path.join(userDir, 'slots');
+  if (!fs.existsSync(slotsDir)) return [];
+  return fs.readdirSync(slotsDir)
+    .filter(name => /^s([1-9]\d*)$/.test(name) && fs.statSync(path.join(slotsDir, name)).isDirectory())
+    .sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+}
+
+function mergeSlotProxies(baseProxies, slotProxies) {
+  const overrideKeys = new Set((slotProxies || []).map(getProxyDedupKey));
+  const keptBase = (baseProxies || [])
+    .filter(p => !overrideKeys.has(getProxyDedupKey(p)))
+    .map(p => JSON.parse(JSON.stringify(p)));
+  const overrides = (slotProxies || []).map(p => JSON.parse(JSON.stringify(p)));
+  return deduplicateProxies([...keptBase, ...overrides]);
+}
+
+function cleanupStaleSlotFiles(token, activeSlotNames) {
+  const active = new Set(activeSlotNames || []);
+  const cfgRe = new RegExp(`^${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_(s[1-9]\\d*)$`);
+  for (const fname of fs.readdirSync(CONFIGS_DIR)) {
+    const m = cfgRe.exec(fname);
+    if (m && !active.has(m[1])) {
+      try { fs.unlinkSync(path.join(CONFIGS_DIR, fname)); } catch {}
+    }
+  }
+  const provRe = new RegExp(`^${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_(s[1-9]\\d*)_(?:ru|foreign|youtube)\\.yaml$`);
+  for (const fname of fs.readdirSync(PROVIDERS_DIR)) {
+    const m = provRe.exec(fname);
+    if (m && !active.has(m[1])) {
+      try { fs.unlinkSync(path.join(PROVIDERS_DIR, fname)); } catch {}
+    }
+  }
+}
+
 // Отключаем remote-dns-resolve, persistent-keepalive (чтобы не слать фикс. 20с UDP-маяки и не сажать батарею
 // на резервных AWG-нодах), убираем 172.x Docker-DNS и применяем клиентские оптимизации Mihomo (>= v1.19.33).
 function sanitizeWireGuard(p) {
@@ -1573,6 +1781,71 @@ async function buildAll(overrideArg) {
     const masterConfig = applyCustomConfig(rawMaster, userDir, user);
     fs.writeFileSync(configPath, yaml.dump(masterConfig, { indent: 2, lineWidth: -1 }));
 
+    // Optional multi-device AWG slots: data/<user>/slots/s1..sN/{foreign,ru}/
+    const slotNames = discoverUserSlots(userDir);
+    cleanupStaleSlotFiles(token, slotNames);
+    if (slotNames.length > 0) {
+      const userSeedOffset = crypto.createHash('sha256').update(token).digest()[0];
+      for (let slotIdx = 0; slotIdx < slotNames.length; slotIdx++) {
+        const slotName = slotNames[slotIdx];
+        const slotDir = path.join(userDir, 'slots', slotName);
+        const slotRuRaw = (await collectProxiesFromDir(path.join(slotDir, 'ru')))
+          .map(sanitizeWireGuard)
+          .filter(isValidProxy)
+          .map(p => applyAwg3Obfuscation(p, `${token}:${slotName}:ru:${p.server}:${p.port}`, userSeedOffset + slotIdx))
+          .map(p => addCountryFlag(p, '🇷🇺'));
+        const slotForeignRaw = (await collectProxiesFromDir(path.join(slotDir, 'foreign')))
+          .map(sanitizeWireGuard)
+          .filter(isValidProxy)
+          .map(p => applyAwg3Obfuscation(p, `${token}:${slotName}:foreign:${p.server}:${p.port}`, userSeedOffset + slotIdx))
+          .map(p => addCountryFlag(p));
+
+        const slotForeignProxies = slotForeignRaw.length > 0
+          ? mergeSlotProxies(foreignProxies, slotForeignRaw)
+          : foreignProxies;
+        const slotYoutubeProxies = sortYoutubeProxies(slotForeignProxies);
+
+        let slotRuUrl = `${BASE_URL}/providers/${token}_ru.yaml`;
+        if (slotRuRaw.length > 0) {
+          const slotRuProxies = mergeSlotProxies(ruProxies, slotRuRaw);
+          fs.writeFileSync(
+            path.join(PROVIDERS_DIR, `${token}_${slotName}_ru.yaml`),
+            yaml.dump({ proxies: slotRuProxies }, { indent: 2, lineWidth: -1 })
+          );
+          slotRuUrl = `${BASE_URL}/providers/${token}_${slotName}_ru.yaml`;
+        } else {
+          const staleSlotRu = path.join(PROVIDERS_DIR, `${token}_${slotName}_ru.yaml`);
+          if (fs.existsSync(staleSlotRu)) { try { fs.unlinkSync(staleSlotRu); } catch {} }
+        }
+
+        const slotForeignUrl = `${BASE_URL}/providers/${token}_${slotName}_foreign.yaml`;
+        const slotYoutubeUrl = `${BASE_URL}/providers/${token}_${slotName}_youtube.yaml`;
+        fs.writeFileSync(
+          path.join(PROVIDERS_DIR, `${token}_${slotName}_foreign.yaml`),
+          yaml.dump({ proxies: slotForeignProxies }, { indent: 2, lineWidth: -1 })
+        );
+        fs.writeFileSync(
+          path.join(PROVIDERS_DIR, `${token}_${slotName}_youtube.yaml`),
+          yaml.dump({ proxies: slotYoutubeProxies }, { indent: 2, lineWidth: -1 })
+        );
+
+        const rawSlotMaster = generateConfig(
+          user,
+          slotRuUrl,
+          slotForeignUrl,
+          userPackages,
+          { ...userOptions, youtubeProviderUrl: slotYoutubeUrl }
+        );
+        rawSlotMaster['profile-name'] = process.env.PROFILE_NAME || 'Subscription Manager';
+        const slotMasterConfig = applyCustomConfig(rawSlotMaster, userDir, user);
+        fs.writeFileSync(
+          path.join(CONFIGS_DIR, `${token}_${slotName}`),
+          yaml.dump(slotMasterConfig, { indent: 2, lineWidth: -1 })
+        );
+      }
+      console.log(`[Info] Generated ${slotNames.length} device slot(s) for user ${user}: ${slotNames.join(', ')}`);
+    }
+
     const subInfo = parseUserTimer(userDir);
     if (subInfo) {
       subInfoMap[`~*/configs/${token}$`] = subInfo;
@@ -1612,6 +1885,11 @@ module.exports = {
   getProxyDedupKey,
   deduplicateProxies,
   sanitizeWireGuard,
+  AWG3_MSK_PRESET_NAMES,
+  buildAwg3MskObfuscation,
+  applyAwg3Obfuscation,
+  discoverUserSlots,
+  mergeSlotProxies,
   detectCountryFlag,
   addCountryFlag,
   sortYoutubeProxies,

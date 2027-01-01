@@ -2,134 +2,99 @@
 <html lang="ru">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Подключение VPN</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23e58e0a'><rect width='24' height='24' fill='%23090909'/><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z' fill='%23e58e0a'/></svg>">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' fill='%23090909'/><rect x='4' y='4' width='16' height='16' fill='none' stroke='%23e58e0a' stroke-width='2'/><rect x='9' y='9' width='6' height='6' fill='%23e58e0a'/></svg>">
     <style>
         :root {
             --bg-deepest: #090909;
             --bg-darker: #0d0d0d;
-            --bg-main: #121212;
-            --bg-surface: #161616;
+            --bg-surface: #141414;
             --bg-card: #1a1a1a;
-            --bg-elevated: #1e1e1e;
+            --bg-elevated: #202020;
 
             --state-hover: #222222;
             --state-active: #2a2a2a;
 
-            --border-subtle: #181818;
-            --border-default: #222222;
-            --border-strong: #333333;
+            --border-subtle: #202020;
+            --border-default: #262626;
+            --border-strong: #3a3a3a;
 
             --text-primary: #ebebeb;
             --text-contrast: #ffffff;
-            --text-secondary: #bebebe;
-            --text-muted: #8d939e;
-            --text-disabled: #555555;
+            --text-secondary: #b4b4b4;
+            --text-muted: #848a94;
 
             --accent-primary: #e58e0a;
             --accent-hover: #f59e0b;
             --accent-bright: #fbbf24;
-            --accent-surface: #3d2403;
             --accent-fg: #0a0a0a;
 
             --status-success: #9ece6a;
+
+            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
         }
 
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            border-radius: 0px !important;
+            border-radius: 0 !important;
             box-shadow: none !important;
             text-shadow: none !important;
             -webkit-tap-highlight-color: transparent;
         }
 
+        html {
+            background-color: var(--bg-deepest);
+        }
+
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-family: var(--font-sans);
             background-color: var(--bg-deepest);
             color: var(--text-primary);
-            min-height: 100vh;
             display: flex;
             align-items: flex-start;
             justify-content: center;
             padding: 48px 16px 64px;
+            -webkit-font-smoothing: antialiased;
         }
 
         .container {
             width: 100%;
-            max-width: 450px;
+            max-width: 460px;
         }
 
         .card {
             background: var(--bg-card);
             border: 1px solid var(--border-default);
-            padding: 30px 24px;
-            text-align: center;
+            padding: 28px 24px;
         }
 
-        .logo-wrapper {
-            width: 52px;
-            height: 52px;
-            margin: 0 auto 16px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border-strong);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .logo-wrapper svg {
-            width: 26px;
-            height: 26px;
-            fill: var(--accent-primary);
+        .header {
+            margin-bottom: 20px;
         }
 
         .title {
             font-size: 20px;
             font-weight: 700;
             color: var(--text-contrast);
-            letter-spacing: -0.01em;
+            letter-spacing: -0.015em;
+            line-height: 1.25;
             margin-bottom: 6px;
         }
 
         .subtitle {
             font-size: 13px;
             color: var(--text-secondary);
-            line-height: 1.5;
-            margin-bottom: 18px;
-        }
-
-        .os-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: var(--bg-surface);
-            color: var(--text-muted);
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            padding: 5px 12px;
-            margin-bottom: 22px;
-            border: 1px solid var(--border-default);
-        }
-
-        .os-badge .dot {
-            width: 5px;
-            height: 5px;
-            background: var(--accent-primary);
+            line-height: 1.45;
         }
 
         .actions {
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            margin-bottom: 24px;
+            gap: 8px;
         }
 
         .btn {
@@ -138,13 +103,23 @@
             justify-content: center;
             gap: 8px;
             width: 100%;
-            padding: 13px 16px;
+            padding: 12px 16px;
+            font-family: inherit;
             font-size: 14px;
             font-weight: 600;
             text-decoration: none;
             cursor: pointer;
-            transition: background 0.15s ease, border-color 0.15s ease;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
             border: 1px solid transparent;
+        }
+
+        .btn:focus-visible,
+        .tab-btn:focus-visible,
+        .app-item:focus-visible,
+        .other-app-item:focus-visible,
+        details.other-apps summary:focus-visible {
+            outline: 1px solid var(--accent-primary);
+            outline-offset: 2px;
         }
 
         .btn-primary {
@@ -160,6 +135,7 @@
 
         .btn-primary:active {
             background: var(--accent-bright);
+            border-color: var(--accent-bright);
         }
 
         .btn-secondary {
@@ -173,86 +149,123 @@
             border-color: var(--border-strong);
         }
 
-        .btn svg {
-            width: 16px;
-            height: 16px;
-            fill: currentColor;
+        .btn-secondary:active {
+            background: var(--state-active);
+        }
+
+        .btn-secondary.is-copied {
+            border-color: var(--status-success);
+            color: var(--status-success);
+        }
+
+        .icon {
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.75;
+            stroke-linecap: square;
+            stroke-linejoin: miter;
             flex-shrink: 0;
         }
 
-        .section-divider {
-            position: relative;
-            text-align: center;
-            margin: 22px 0 14px;
+        .btn .icon {
+            width: 15px;
+            height: 15px;
         }
 
-        .section-divider::before {
-            content: "";
-            position: absolute;
-            top: 50%;
-            left: 0;
-            right: 0;
-            height: 1px;
-            background: var(--border-subtle);
+        .copy-fallback {
+            margin-top: 2px;
         }
 
-        .section-divider span {
-            position: relative;
-            background: var(--bg-card);
-            padding: 0 10px;
+        .copy-fallback input {
+            width: 100%;
+            padding: 9px 10px;
+            background: var(--bg-darker);
+            border: 1px solid var(--border-strong);
+            color: var(--text-primary);
+            font-family: var(--font-mono);
+            font-size: 12px;
+        }
+
+        .section {
+            margin-top: 24px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border-default);
+        }
+
+        .section-label {
+            font-family: var(--font-mono);
             font-size: 11px;
+            font-weight: 600;
             color: var(--text-muted);
             text-transform: uppercase;
-            letter-spacing: 0.08em;
-            font-weight: 600;
+            letter-spacing: 0.06em;
+            margin-bottom: 12px;
         }
 
         .platform-tabs {
             display: flex;
-            background: var(--bg-surface);
-            padding: 2px;
-            margin-bottom: 12px;
             gap: 2px;
-            border: 1px solid var(--border-subtle);
-            overflow-x: auto;
+            border-bottom: 1px solid var(--border-default);
+            margin-bottom: 12px;
         }
 
         .tab-btn {
             flex: 1;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
             background: transparent;
-            border: 1px solid transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -1px;
             color: var(--text-muted);
-            font-size: 12px;
+            font-family: inherit;
+            font-size: 11.5px;
             font-weight: 600;
-            padding: 7px 4px;
+            padding: 7px 4px 8px;
             cursor: pointer;
             white-space: nowrap;
-            transition: all 0.15s ease;
+            transition: color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .tab-btn .icon {
+            width: 15px;
+            height: 15px;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-primary);
         }
 
         .tab-btn.active {
-            background: var(--bg-card);
             color: var(--accent-primary);
-            border-color: var(--border-default);
+            border-bottom-color: var(--accent-primary);
         }
 
         .app-list {
             display: flex;
             flex-direction: column;
             gap: 8px;
-            text-align: left;
         }
 
         .app-item {
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 12px;
             padding: 11px 14px;
             background: var(--bg-surface);
             border: 1px solid var(--border-default);
             text-decoration: none;
             color: var(--text-primary);
-            transition: all 0.15s ease;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .app-item.is-featured {
+            border-left: 2px solid var(--accent-primary);
+            padding-left: 13px;
         }
 
         .app-item:hover {
@@ -260,61 +273,75 @@
             border-color: var(--border-strong);
         }
 
+        .app-item.is-featured:hover {
+            border-left-color: var(--accent-hover);
+        }
+
         .app-info {
             display: flex;
             flex-direction: column;
-            gap: 2px;
+            gap: 3px;
+            min-width: 0;
+        }
+
+        .app-header {
+            display: flex;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 4px 8px;
         }
 
         .app-name {
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: 600;
             color: var(--text-contrast);
-            display: flex;
-            align-items: center;
-            gap: 6px;
         }
 
-        .app-tag {
-            font-size: 10px;
-            background: var(--accent-surface);
-            color: var(--accent-hover);
-            padding: 1px 6px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            border: 1px solid rgba(229, 142, 10, 0.3);
+        .app-source {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 400;
+            color: var(--text-muted);
         }
 
         .app-desc {
             font-size: 12px;
+            color: var(--text-secondary);
+            line-height: 1.35;
+        }
+
+        .app-arrow {
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
             color: var(--text-muted);
         }
 
-        .app-arrow svg {
+        .app-arrow .icon {
             width: 14px;
             height: 14px;
-            fill: var(--text-muted);
-            transition: transform 0.15s ease;
+            transition: color 0.15s ease, transform 0.15s ease;
         }
 
-        .app-item:hover .app-arrow svg {
-            fill: var(--text-primary);
+        .app-item:hover .app-arrow {
+            color: var(--text-primary);
+        }
+
+        .app-item:hover .app-arrow .icon {
             transform: translateX(2px);
         }
 
         .other-apps-wrapper {
-            margin-top: 4px;
-            text-align: left;
+            margin-top: 8px;
         }
 
         details.other-apps {
-            border: 1px solid var(--border-subtle);
+            border: 1px solid var(--border-default);
             background: var(--bg-darker);
         }
 
         details.other-apps summary {
-            padding: 9px 12px;
+            padding: 9px 14px;
             font-size: 12px;
             font-weight: 600;
             color: var(--text-muted);
@@ -324,6 +351,11 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            transition: color 0.15s ease;
+        }
+
+        details.other-apps summary:hover {
+            color: var(--text-primary);
         }
 
         details.other-apps summary::-webkit-details-marker {
@@ -332,6 +364,7 @@
 
         details.other-apps summary::after {
             content: "+";
+            font-family: var(--font-mono);
             font-size: 13px;
             color: var(--text-muted);
         }
@@ -343,119 +376,178 @@
         .other-apps-content {
             display: flex;
             flex-direction: column;
-            gap: 6px;
-            padding: 8px;
-            border-top: 1px solid var(--border-subtle);
+            border-top: 1px solid var(--border-default);
         }
 
         .other-app-item {
             display: flex;
-            align-items: center;
+            align-items: baseline;
             justify-content: space-between;
-            padding: 8px 10px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
+            gap: 12px;
+            padding: 9px 14px;
+            border-top: 1px solid var(--border-subtle);
             text-decoration: none;
-            color: var(--text-secondary);
-            font-size: 12px;
-            transition: all 0.12s ease;
+            color: var(--text-primary);
+            font-size: 12.5px;
+            transition: background-color 0.12s ease, color 0.12s ease;
+        }
+
+        .other-app-item:first-child {
+            border-top: none;
         }
 
         .other-app-item:hover {
             color: var(--text-contrast);
-            border-color: var(--border-strong);
             background: var(--state-hover);
         }
 
+        .other-app-name {
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
         .other-app-desc {
-            font-size: 11px;
+            font-size: 11.5px;
             color: var(--text-muted);
+            text-align: right;
         }
 
         .steps {
-            text-align: left;
-            margin-top: 18px;
-            background: var(--bg-surface);
-            padding: 14px;
-            font-size: 12px;
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 12.5px;
             color: var(--text-secondary);
-            border: 1px solid var(--border-subtle);
         }
 
         .step-item {
             display: flex;
+            align-items: baseline;
             gap: 10px;
-            margin-bottom: 8px;
-            line-height: 1.4;
-        }
-
-        .step-item:last-child {
-            margin-bottom: 0;
+            line-height: 1.45;
         }
 
         .step-num {
-            width: 17px;
-            height: 17px;
-            background: var(--bg-card);
-            border: 1px solid var(--border-strong);
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
             color: var(--accent-primary);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 10px;
-            font-weight: 700;
             flex-shrink: 0;
+        }
+
+        @media (max-width: 420px) {
+            body {
+                padding: 24px 12px 48px;
+            }
+
+            .card {
+                padding: 22px 16px;
+            }
+
+            .other-app-item {
+                flex-direction: column;
+                gap: 2px;
+            }
+
+            .other-app-desc {
+                text-align: left;
+            }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="card">
-            <div class="logo-wrapper">
-                <svg viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
-                </svg>
-            </div>
-
-            <h1 class="title" id="page-title">Подключение VPN</h1>
-            <p class="subtitle">Импортируйте профиль подписки в ваше приложение в один клик.</p>
-
-            <div id="detected-os" class="os-badge">
-                <span class="dot"></span>
-                <span id="os-text">Определяем систему...</span>
-            </div>
+    <main class="container">
+        <section class="card">
+            <header class="header">
+                <h1 class="title" id="page-title">Подключение VPN</h1>
+                <p class="subtitle">Профиль подписки для клиентов на ядре Mihomo (Clash).</p>
+            </header>
 
             <div class="actions">
                 <a id="btn-import" class="btn btn-primary" href="#">
-                    <svg viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
-                    <span>Подключить в приложение</span>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M15 3h6v6"/>
+                        <path d="M10 14 21 3"/>
+                        <path d="M18 13v6H5V6h6"/>
+                    </svg>
+                    <span>Добавить в клиент</span>
                 </a>
 
-                <button id="btn-copy" class="btn btn-secondary">
-                    <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+                <button id="btn-copy" type="button" class="btn btn-secondary">
+                    <svg class="icon" id="copy-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="9" y="9" width="11" height="11"/>
+                        <path d="M5 15H4V4h11v1"/>
+                    </svg>
                     <span>Скопировать ссылку</span>
                 </button>
+
+                <div id="copy-fallback" class="copy-fallback" hidden>
+                    <input id="copy-fallback-input" type="text" readonly aria-label="Ссылка подписки">
+                </div>
             </div>
 
-            <div class="section-divider">
-                <span>Скачать приложение</span>
+            <div class="section">
+                <h2 class="section-label">Клиенты</h2>
+
+                <div class="platform-tabs" role="tablist" aria-label="Платформа">
+                    <button type="button" class="tab-btn" role="tab" data-target="android">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 18a8 8 0 0 1 16 0Z"/>
+                            <path d="M8 11 5.8 6.8"/>
+                            <path d="M16 11 18.2 6.8"/>
+                            <circle cx="9" cy="14.5" r="1" fill="currentColor" stroke="none"/>
+                            <circle cx="15" cy="14.5" r="1" fill="currentColor" stroke="none"/>
+                        </svg>
+                        <span>Android</span>
+                    </button>
+                    <button type="button" class="tab-btn" role="tab" data-target="windows">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="4" y="4" width="6.5" height="6.5"/>
+                            <rect x="13.5" y="4" width="6.5" height="6.5"/>
+                            <rect x="4" y="13.5" width="6.5" height="6.5"/>
+                            <rect x="13.5" y="13.5" width="6.5" height="6.5"/>
+                        </svg>
+                        <span>Windows</span>
+                    </button>
+                    <button type="button" class="tab-btn" role="tab" data-target="ios">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="6" y="3" width="12" height="18"/>
+                            <line x1="10" y1="17.5" x2="14" y2="17.5"/>
+                        </svg>
+                        <span>iOS</span>
+                    </button>
+                    <button type="button" class="tab-btn" role="tab" data-target="macos">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>
+                        </svg>
+                        <span>macOS</span>
+                    </button>
+                    <button type="button" class="tab-btn" role="tab" data-target="linux">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M8.5 7.2a3.5 3.5 0 0 1 7 0c0 1.3.4 2.3 1.2 3.5.8 1.2 1.1 2.3 1.1 3.6 0 2.6-2 4.4-5.8 4.4s-5.8-1.8-5.8-4.4c0-1.3.3-2.4 1.1-3.6.8-1.2 1.2-2.2 1.2-3.5Z"/>
+                            <path d="M7.1 11.2 4.2 14.6"/>
+                            <path d="M16.9 11.2 19.8 14.6"/>
+                            <path d="M10.7 8.8 12 10.2l1.3-1.4"/>
+                            <path d="M6.4 21h3.6"/>
+                            <path d="M14 21h3.6"/>
+                            <circle cx="10.2" cy="6.6" r="0.85" fill="currentColor" stroke="none"/>
+                            <circle cx="13.8" cy="6.6" r="0.85" fill="currentColor" stroke="none"/>
+                        </svg>
+                        <span>Linux</span>
+                    </button>
+                </div>
+
+                <div id="app-container" class="app-list" role="tabpanel"></div>
+                <div id="other-apps-container" class="other-apps-wrapper"></div>
             </div>
 
-            <div class="platform-tabs">
-                <button class="tab-btn" data-target="android">Android</button>
-                <button class="tab-btn" data-target="windows">Windows</button>
-                <button class="tab-btn" data-target="ios">iOS</button>
-                <button class="tab-btn" data-target="macos">macOS</button>
-                <button class="tab-btn" data-target="linux">Linux</button>
+            <div class="section">
+                <h2 class="section-label">Как подключить</h2>
+                <ol class="steps" id="steps-container"></ol>
             </div>
-
-            <div id="app-container" class="app-list"></div>
-
-            <div id="other-apps-container" class="other-apps-wrapper"></div>
-
-            <div class="steps" id="steps-container"></div>
-        </div>
-    </div>
+        </section>
+    </main>
 
     <script>
         (function() {
@@ -469,29 +561,157 @@
                 dynamicName = urlParams.get('name');
             } else if (hostParts.length >= 2) {
                 const baseDomain = hostParts.slice(-2).join('.').toLowerCase();
-                if (baseDomain && baseDomain !== 'localhost') {
+                if (baseDomain && baseDomain !== 'localhost' && !baseDomain.endsWith('.localhost')) {
                     dynamicName = baseDomain + ' VPN';
                 }
             }
 
             document.title = 'Подключение ' + dynamicName;
-            document.getElementById('page-title').innerText = 'Подключение ' + dynamicName;
+            document.getElementById('page-title').textContent = 'Подключение ' + dynamicName;
 
             const importBtn = document.getElementById('btn-import');
-            importBtn.href = 'clash://install-config?url=' + encodeURIComponent(cleanSubUrl) + '&name=' + encodeURIComponent(dynamicName);
+            let effectiveSubUrl = cleanSubUrl;
+
+            function buildSlotSubUrl(slotNum) {
+                try {
+                    const u = new URL(cleanSubUrl);
+                    if (slotNum && /^[1-9]$/.test(String(slotNum))) {
+                        u.searchParams.set('slot', String(slotNum));
+                    }
+                    return u.toString();
+                } catch (_) {
+                    return cleanSubUrl;
+                }
+            }
+
+            function applyEffectiveSubUrl(targetUrl) {
+                effectiveSubUrl = targetUrl;
+                importBtn.href = 'clash://install-config?url=' + encodeURIComponent(effectiveSubUrl) + '&name=' + encodeURIComponent(dynamicName);
+                if (copyFallback && !copyFallback.hidden && copyFallbackInput) {
+                    copyFallbackInput.value = effectiveSubUrl;
+                }
+            }
 
             const copyBtn = document.getElementById('btn-copy');
-            copyBtn.addEventListener('click', function() {
-                navigator.clipboard.writeText(cleanSubUrl).then(() => {
-                    const span = copyBtn.querySelector('span');
-                    const orig = span.innerText;
-                    span.innerText = 'Ссылка скопирована';
-                    copyBtn.style.borderColor = 'var(--status-success)';
-                    setTimeout(() => {
-                        span.innerText = orig;
-                        copyBtn.style.borderColor = '';
-                    }, 2000);
+            const copyIcon = document.getElementById('copy-icon');
+            const copyFallback = document.getElementById('copy-fallback');
+            const copyFallbackInput = document.getElementById('copy-fallback-input');
+
+            applyEffectiveSubUrl(cleanSubUrl);
+
+            // Invisible per-device AWG slot pinning (zero extra UI):
+            // 1. Respects explicit ?slot=1..9 if already present in URL.
+            // 2. Reuses device slot cached in localStorage on repeat opens.
+            // 3. Otherwise requests next atomic slot once from /slot/<token>.
+            let slotReady = Promise.resolve();
+            (function initAutoSlot() {
+                const pathMatch = /^\/configs\/([A-Za-z0-9_-]{8,128})$/.exec(window.location.pathname);
+                if (!pathMatch) return;
+                const token = pathMatch[1];
+                const explicitSlot = urlParams.get('slot');
+                if (explicitSlot && /^[1-9]$/.test(explicitSlot)) {
+                    try { localStorage.setItem('sub_slot_v1_' + token, explicitSlot); } catch (_) {}
+                    applyEffectiveSubUrl(buildSlotSubUrl(explicitSlot));
+                    return;
+                }
+                const storageKey = 'sub_slot_v1_' + token;
+                let cached = null;
+                try { cached = localStorage.getItem(storageKey); } catch (_) {}
+                if (cached && /^[1-9]$/.test(cached)) {
+                    applyEffectiveSubUrl(buildSlotSubUrl(cached));
+                    return;
+                }
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = controller ? setTimeout(() => controller.abort(), 1200) : null;
+                slotReady = fetch('/slot/' + encodeURIComponent(token), {
+                    cache: 'no-store',
+                    credentials: 'omit',
+                    signal: controller ? controller.signal : undefined
+                })
+                    .then(res => (res.ok ? res.json() : null))
+                    .then(data => {
+                        const s = data && Number.isInteger(data.slot) ? data.slot : 0;
+                        if (s >= 1 && s <= 9) {
+                            try { localStorage.setItem(storageKey, String(s)); } catch (_) {}
+                            applyEffectiveSubUrl(buildSlotSubUrl(s));
+                        }
+                    })
+                    .catch(() => {})
+                    .finally(() => {
+                        if (timer) clearTimeout(timer);
+                    });
+            })();
+
+            let slotPending = true;
+            slotReady.finally(() => { slotPending = false; });
+
+            importBtn.addEventListener('click', function(e) {
+                if (!slotPending) return;
+                e.preventDefault();
+                slotReady.finally(() => {
+                    window.location.href = importBtn.href;
                 });
+            });
+
+            const COPY_SVG = '<rect x="9" y="9" width="11" height="11"/><path d="M5 15H4V4h11v1"/>';
+            const CHECK_SVG = '<polyline points="4 12 9 17 20 6"/>';
+            let copyResetTimer = null;
+
+            function markCopied() {
+                const span = copyBtn.querySelector('span');
+                span.textContent = 'Скопировано';
+                copyIcon.innerHTML = CHECK_SVG;
+                copyBtn.classList.add('is-copied');
+                clearTimeout(copyResetTimer);
+                copyResetTimer = setTimeout(() => {
+                    span.textContent = 'Скопировать ссылку';
+                    copyIcon.innerHTML = COPY_SVG;
+                    copyBtn.classList.remove('is-copied');
+                }, 2000);
+            }
+
+            function copyViaTextarea(text) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                let ok = false;
+                try {
+                    ok = document.execCommand('copy');
+                } catch (_) {
+                    ok = false;
+                }
+                document.body.removeChild(ta);
+                return ok;
+            }
+
+            function showCopyFallback() {
+                copyFallbackInput.value = effectiveSubUrl;
+                copyFallback.hidden = false;
+                copyFallbackInput.focus();
+                copyFallbackInput.select();
+            }
+
+            copyBtn.addEventListener('click', function() {
+                const textToCopy = effectiveSubUrl;
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(textToCopy)
+                        .then(markCopied)
+                        .catch(() => {
+                            if (copyViaTextarea(textToCopy)) {
+                                markCopied();
+                            } else {
+                                showCopyFallback();
+                            }
+                        });
+                } else if (copyViaTextarea(textToCopy)) {
+                    markCopied();
+                } else {
+                    showCopyFallback();
+                }
             });
 
             const appsData = {
@@ -499,132 +719,155 @@
                     main: [
                         {
                             name: 'Clash Meta for Android',
-                            tag: 'Рекомендуем',
-                            desc: 'Установка через F-Droid (автообновления)',
+                            source: 'F-Droid',
+                            featured: true,
+                            desc: 'С автообновлениями',
                             url: 'https://f-droid.org/packages/com.github.metacubex.clash.meta/'
                         },
                         {
-                            name: 'Clash Meta for Android (GitHub)',
-                            tag: 'APK',
-                            desc: 'Прямая загрузка APK с GitHub Releases',
+                            name: 'Clash Meta for Android',
+                            source: 'GitHub APK',
+                            desc: 'Прямая установка без F-Droid',
                             url: 'https://github.com/MetaCubeX/ClashMetaForAndroid/releases/latest'
                         },
                         {
                             name: 'FlClash',
-                            tag: '',
-                            desc: 'Кроссплатформенный клиент с легким интерфейсом',
+                            source: 'GitHub',
+                            desc: 'Простой интерфейс',
                             url: 'https://github.com/chen08209/FlClash/releases/latest'
+                        },
+                        {
+                            name: 'FlClashX',
+                            source: 'GitHub',
+                            desc: 'Форк FlClash',
+                            url: 'https://github.com/pluralplay/FlClashX/releases'
                         }
                     ],
                     others: [
-                        { name: 'FlClashX', desc: 'Форк FlClash', url: 'https://github.com/pluralplay/FlClashX/releases' },
                         { name: 'Clash Mi', desc: 'Альтернативный клиент', url: 'https://github.com/KaringX/clashmi' }
                     ],
                     steps: [
-                        'Установите клиент.',
-                        'Нажмите «Подключить в приложение» (или скопируйте ссылку).',
-                        'Разрешите добавление VPN-профиля и включите переключатель.'
+                        'Установить клиент из списка выше.',
+                        'Нажать «Добавить в клиент» или скопировать ссылку вручную.',
+                        'Разрешить добавление VPN-профиля и включить переключатель.'
                     ]
                 },
                 windows: {
                     main: [
                         {
                             name: 'FlClash',
-                            tag: 'Рекомендуем',
-                            desc: 'Легковесный клиент для Windows (x64)',
+                            source: 'GitHub',
+                            desc: 'Простой интерфейс, Windows x64',
                             url: 'https://github.com/chen08209/FlClash/releases/latest'
                         },
                         {
                             name: 'Clash Verge Rev',
-                            tag: 'Рекомендуем',
-                            desc: 'Быстрые обновления ядра, поддержка всех протоколов',
+                            source: 'GitHub',
+                            desc: 'Больше настроек, свежее ядро',
                             url: 'https://github.com/clash-verge-rev/clash-verge-rev/releases/latest'
+                        },
+                        {
+                            name: 'FlClashX',
+                            source: 'GitHub',
+                            desc: 'Форк FlClash',
+                            url: 'https://github.com/pluralplay/FlClashX/releases'
                         }
                     ],
                     others: [
-                        { name: 'FlClashX', desc: 'Форк FlClash с улучшениями', url: 'https://github.com/pluralplay/FlClashX/releases' },
                         { name: 'Prizrak-Box', desc: 'Сборка от Legiz', url: 'https://github.com/legiz-ru/Prizrak-Box/releases' },
                         { name: 'Koala Clash', desc: 'Форк Clash Verge Lite', url: 'https://github.com/coolcoala/clash-verge-rev-lite' },
                         { name: 'Clash Mi', desc: 'Клиент на базе Mihomo', url: 'https://github.com/KaringX/clashmi' }
                     ],
                     steps: [
-                        'Установите клиент.',
-                        'Нажмите «Подключить в приложение».',
-                        'Включите системный прокси (System Proxy) или режим TUN.'
+                        'Установить клиент из списка выше.',
+                        'Нажать «Добавить в клиент» или вставить скопированную ссылку.',
+                        'Включить System Proxy или режим TUN.'
                     ]
                 },
                 macos: {
                     main: [
                         {
-                            name: 'Clash Verge Rev',
-                            tag: 'Рекомендуем',
-                            desc: 'Поддержка Apple Silicon (M-серия) и Intel',
-                            url: 'https://github.com/clash-verge-rev/clash-verge-rev/releases/latest'
+                            name: 'FlClashX',
+                            source: 'GitHub',
+                            desc: 'Форк FlClash (.dmg)',
+                            url: 'https://github.com/pluralplay/FlClashX/releases'
                         },
                         {
                             name: 'FlClash',
-                            tag: 'Рекомендуем',
-                            desc: 'Легкий кроссплатформенный клиент (.dmg)',
+                            source: 'GitHub',
+                            desc: 'Простой интерфейс (.dmg)',
                             url: 'https://github.com/chen08209/FlClash/releases/latest'
+                        },
+                        {
+                            name: 'Clash Verge Rev',
+                            source: 'GitHub',
+                            desc: 'Apple Silicon и Intel (.dmg)',
+                            url: 'https://github.com/clash-verge-rev/clash-verge-rev/releases/latest'
                         }
                     ],
                     others: [
                         { name: 'Prizrak-Box', desc: 'Сборка от Legiz', url: 'https://github.com/legiz-ru/Prizrak-Box/releases' },
-                        { name: 'Koala Clash', desc: 'Форк Clash Verge Lite', url: 'https://github.com/coolcoala/clash-verge-rev-lite' },
-                        { name: 'FlClashX', desc: 'Форк FlClash', url: 'https://github.com/pluralplay/FlClashX/releases' }
+                        { name: 'Koala Clash', desc: 'Форк Clash Verge Lite', url: 'https://github.com/coolcoala/clash-verge-rev-lite' }
                     ],
                     steps: [
-                        'Установите клиент.',
-                        'Нажмите «Подключить в приложение» и разрешите Helper Tool.',
-                        'Активируйте системный прокси в интерфейсе приложения.'
+                        'Установить клиент из списка выше.',
+                        'Нажать «Добавить в клиент» и при запросе разрешить Helper Tool.',
+                        'Включить System Proxy или режим TUN.'
                     ]
                 },
                 linux: {
                     main: [
                         {
                             name: 'Clash Verge Rev',
-                            tag: 'Рекомендуем',
-                            desc: 'AppImage / DEB / RPM пакеты для Linux',
+                            source: 'GitHub',
+                            featured: true,
+                            desc: 'AppImage / DEB / RPM',
                             url: 'https://github.com/clash-verge-rev/clash-verge-rev/releases/latest'
                         },
                         {
                             name: 'FlClash',
-                            tag: '',
-                            desc: 'AppImage / Tar.gz архив',
+                            source: 'GitHub',
+                            desc: 'AppImage / tar.gz',
                             url: 'https://github.com/chen08209/FlClash/releases/latest'
+                        },
+                        {
+                            name: 'FlClashX',
+                            source: 'GitHub',
+                            desc: 'Форк FlClash',
+                            url: 'https://github.com/pluralplay/FlClashX/releases'
                         }
                     ],
                     others: [
-                        { name: 'AUR: mihomo-bin', desc: 'cli версия без гуи (yay -S mihomo-bin)', url: 'https://aur.archlinux.org/packages/mihomo-bin' },
-                        { name: 'Prizrak-Box', desc: 'Сборка от Legiz', url: 'https://github.com/legiz-ru/Prizrak-Box/releases' },
-                        { name: 'FlClashX', desc: 'Форк FlClash', url: 'https://github.com/pluralplay/FlClashX/releases' }
+                        { name: 'AUR: mihomo-bin', desc: 'CLI без GUI (yay -S mihomo-bin)', url: 'https://aur.archlinux.org/packages/mihomo-bin' },
+                        { name: 'Prizrak-Box', desc: 'Сборка от Legiz', url: 'https://github.com/legiz-ru/Prizrak-Box/releases' }
                     ],
                     steps: [
-                        'Установите клиент.',
-                        'Импортируйте ссылку подписки в клиент.',
-                        'В клиенте включите режим TUN, оставьте System Proxy выключенным.'
+                        'Установить клиент из списка выше.',
+                        'Скопировать ссылку кнопкой выше и импортировать в клиент.',
+                        'Включить режим TUN, System Proxy оставить выключенным.'
                     ]
                 },
                 ios: {
                     main: [
                         {
                             name: 'Clash Mi',
-                            tag: 'App Store',
-                            desc: 'Бесплатный Mihomo-клиент в российском App Store',
+                            source: 'App Store',
+                            featured: true,
+                            desc: 'Бесплатный, есть в РФ App Store',
                             url: 'https://apps.apple.com/ru/app/clash-mi/id6744321968'
                         },
                         {
                             name: 'Rabbit Hole',
-                            tag: 'App Store',
-                            desc: 'Бесплатный чистый Mihomo-клиент в App Store',
+                            source: 'App Store',
+                            desc: 'Бесплатный Mihomo-клиент',
                             url: 'https://apps.apple.com/us/app/rabbithole-vpn-client/id6683309629'
                         }
                     ],
                     others: [],
                     steps: [
-                        'Установите клиент.',
-                        'Нажмите «Подключить в приложение».',
-                        'Разрешите добавление VPN-конфигурации в настройках iOS.'
+                        'Установить клиент из App Store.',
+                        'Нажать «Добавить в клиент» или скопировать ссылку вручную.',
+                        'Разрешить добавление VPN-конфигурации в настройках iOS.'
                     ]
                 }
             };
@@ -632,6 +875,7 @@
             function detectOS() {
                 const ua = navigator.userAgent.toLowerCase();
                 if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+                if (/mac/.test(ua) && navigator.maxTouchPoints > 1) return 'ios';
                 if (/android/.test(ua)) return 'android';
                 if (/win/.test(ua)) return 'windows';
                 if (/mac/.test(ua)) return 'macos';
@@ -640,44 +884,41 @@
             }
 
             const currentOS = detectOS();
-            const osNames = {
-                android: 'Android',
-                windows: 'Windows',
-                macos: 'macOS',
-                ios: 'iOS',
-                linux: 'Linux'
-            };
-
-            document.getElementById('os-text').innerText = 'Система: ' + (osNames[currentOS] || 'Android');
 
             function renderPlatform(platform) {
                 const data = appsData[platform] || appsData.android;
-                
+
                 const appContainer = document.getElementById('app-container');
                 appContainer.innerHTML = data.main.map(app => `
-                    <a class="app-item" href="${app.url}" target="_blank" rel="noopener">
+                    <a class="app-item${app.featured ? ' is-featured' : ''}" href="${app.url}" target="_blank" rel="noopener noreferrer">
                         <div class="app-info">
-                            <div class="app-name">
-                                ${app.name}
-                                ${app.tag ? `<span class="app-tag">${app.tag}</span>` : ''}
+                            <div class="app-header">
+                                <span class="app-name">${app.name}</span>
+                                ${app.source ? `<span class="app-source">${app.source}</span>` : ''}
                             </div>
                             <div class="app-desc">${app.desc}</div>
                         </div>
-                        <div class="app-arrow">
-                            <svg viewBox="0 0 24 24"><path d="M5 13h11.86l-5.43 5.43 1.42 1.42L21.14 12l-8.29-7.85-1.42 1.42L16.86 11H5v2z"/></svg>
+                        <div class="app-arrow" aria-hidden="true">
+                            <svg class="icon" viewBox="0 0 24 24">
+                                <path d="M5 12h14"/>
+                                <path d="m13 6 6 6-6 6"/>
+                            </svg>
                         </div>
                     </a>
                 `).join('');
 
                 const otherContainer = document.getElementById('other-apps-container');
                 if (data.others && data.others.length > 0) {
+                    const summaryLabel = data.others.length === 1
+                        ? 'Другой клиент (1)'
+                        : 'Другие клиенты (' + data.others.length + ')';
                     otherContainer.innerHTML = `
                         <details class="other-apps">
-                            <summary>Другие клиенты (${data.others.length})</summary>
+                            <summary>${summaryLabel}</summary>
                             <div class="other-apps-content">
                                 ${data.others.map(o => `
-                                    <a class="other-app-item" href="${o.url}" target="_blank" rel="noopener">
-                                        <span>${o.name}</span>
+                                    <a class="other-app-item" href="${o.url}" target="_blank" rel="noopener noreferrer">
+                                        <span class="other-app-name">${o.name}</span>
                                         <span class="other-app-desc">${o.desc}</span>
                                     </a>
                                 `).join('')}
@@ -690,14 +931,16 @@
 
                 const stepsContainer = document.getElementById('steps-container');
                 stepsContainer.innerHTML = data.steps.map((step, idx) => `
-                    <div class="step-item">
-                        <div class="step-num">${idx + 1}</div>
-                        <div>${step}</div>
-                    </div>
+                    <li class="step-item">
+                        <span class="step-num">0${idx + 1}</span>
+                        <span>${step}</span>
+                    </li>
                 `).join('');
 
                 document.querySelectorAll('.tab-btn').forEach(btn => {
-                    btn.classList.toggle('active', btn.dataset.target === platform);
+                    const isActive = btn.dataset.target === platform;
+                    btn.classList.toggle('active', isActive);
+                    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
                 });
             }
 

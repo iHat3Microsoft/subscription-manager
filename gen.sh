@@ -240,10 +240,11 @@ ssh_remote() {
     local attempt=1 rc=0 can_retry=1
     [[ -p /dev/stdin || -f /dev/stdin ]] && can_retry=0
     while true; do
-        set +e
-        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
-        rc=$?
-        set -e
+        if "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi
@@ -257,10 +258,11 @@ ssh_remote() {
 scp_to_remote() {
     local src="$1" dst="$2" attempt=1 rc=0
     while true; do
-        set +e
-        "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$src" "$TARGET:$dst"
-        rc=$?
-        set -e
+        if "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$src" "$TARGET:$dst"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi

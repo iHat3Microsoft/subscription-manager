@@ -225,10 +225,11 @@ ssh_remote() {
     local attempt=1 rc=0 can_retry=1
     [[ -p /dev/stdin || -f /dev/stdin ]] && can_retry=0
     while true; do
-        set +e
-        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
-        rc=$?
-        set -e
+        if "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi
@@ -359,6 +360,20 @@ echo "[*] Users: ${USERS[*]}"
 # Warm up the SSH multiplexer before any work
 ssh_remote "true"
 
+# If using an external TLS cert without explicit --domain, extract the domain straight from the cert
+# so we NEVER accidentally write a raw IP into endpoint/SNI against a domain certificate.
+if [[ -n "$TLS_CERT" && -z "$DOMAIN" ]]; then
+    sudo_init
+    CERT_DOMAIN="$(ssh_sudo "openssl x509 -in $(sq "$TLS_CERT") -noout -ext subjectAltName 2>/dev/null | grep -oE 'DNS:[^,[:space:]]+' | head -n1 | sed 's/^DNS://'; true" | tr -d '\r\n')"
+    if [[ -z "$CERT_DOMAIN" ]]; then
+        CERT_DOMAIN="$(ssh_sudo "openssl x509 -in $(sq "$TLS_CERT") -noout -subject 2>/dev/null | sed -n 's/.*CN *= *\\([^,/ ]*\\).*/\\1/p' | head -n1" | tr -d '\r\n')"
+    fi
+    if [[ -n "$CERT_DOMAIN" && ! "$CERT_DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        DOMAIN="$CERT_DOMAIN"
+        echo "[*] Auto-detected domain from $TLS_CERT: $DOMAIN"
+    fi
+fi
+
 # Resolve endpoint host
 ENDPOINT_HOST="$ENDPOINT_HOST_OVERRIDE"
 if [[ -z "$ENDPOINT_HOST" && -n "$DOMAIN" ]]; then
@@ -416,6 +431,10 @@ if [[ -n "$TLS_CERT" || -n "$TLS_KEY" ]]; then
         echo "[!] Both --tls-cert and --tls-key must be specified together." >&2
         exit 1
     fi
+    if [[ "$FINAL_SNI" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "[!] Refusing to use raw IP '$FINAL_SNI' as SNI with external TLS cert ($TLS_CERT). Pass --domain." >&2
+        exit 1
+    fi
     USE_EXTERNAL_TLS=1
     USE_SELF_SIGNED=0
     FINAL_INSECURE="$([[ "$INSECURE" == "1" ]] && echo 1 || echo 0)"
@@ -452,8 +471,10 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     exit 0
 fi
 
-# Authenticate sudo upfront (ask password once; all subsequent ssh_sudo use it)
-sudo_init
+# Authenticate sudo upfront if not already initialized during cert auto-detect
+if [[ "$REMOTE_IS_ROOT" -eq 0 && "$SUDO_NOPASSWD" -eq 0 && -z "$SUDO_PASS" ]]; then
+    sudo_init
+fi
 
 # Overwrite safety guard: never wipe password/command auth without --allow-password-overwrite
 EXISTING_CONFIG_TMP="$TMPDIR/remote_existing_config.yaml"

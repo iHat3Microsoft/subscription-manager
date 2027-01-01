@@ -1,0 +1,111 @@
+# =====================================================================
+# Hardened Angie multi-slot snippet for /opt/xray-vps-setup/angie.conf
+# (Apply ONLY to http { ... } and server { server_name sub.<domain>; })
+# NEVER touch the `server { server_name api.<domain>; }` Xray block!
+# Remember Docker bind-mount inode trap: after editing angie.conf, run:
+#   docker exec angie angie -t && docker restart angie
+# =====================================================================
+
+# --- 1. Add inside http { ... } (right after existing maps) ---
+
+# Deterministic hash when a client DOES send X-HWID (FlClashX / Rabbit Hole / Clash Mi)
+split_clients "${http_x_hwid}" $hwid_slot_suffix {
+    20% "_s1";
+    20% "_s2";
+    20% "_s3";
+    20% "_s4";
+    *   "_s5";
+}
+
+# Fallback for bare URLs without ?slot= and without X-HWID.
+# ORDER MATTERS: FlClash UA contains "clash-verge Platform/<os>", so
+# Android / iOS / macOS / Linux MUST be matched BEFORE clash-verge/windows!
+# Never hash by IP so Wi-Fi <-> 4G roaming never changes a device's slot.
+map $http_user_agent $ua_slot_suffix {
+    default "";
+    ~*(?i)(clashmetaforandroid|android)                              "_s1";
+    ~*(?i)(clashmi|rabbit-hole|stash|loon|shadowrocket|ios|darwin|macos) "_s3";
+    ~*(?i)(clash\.meta|mihomo|linux)                                 "_s4";
+    ~*(?i)(clash-verge|windows)                                      "_s2";
+    ~*(?i)flclash                                                    "_s5";
+}
+
+map $http_x_hwid $auto_slot_suffix {
+    ""      $ua_slot_suffix;
+    default $hwid_slot_suffix;
+}
+
+# Strict O(1) whitelist on ?slot=1..9 (impossible to inject .. or arbitrary paths)
+map $arg_slot $slot_suffix {
+    default $auto_slot_suffix;
+    1 "_s1";
+    2 "_s2";
+    3 "_s3";
+    4 "_s4";
+    5 "_s5";
+    6 "_s6";
+    7 "_s7";
+    8 "_s8";
+    9 "_s9";
+}
+
+# --- 2. Replace locations inside `server { server_name sub.<domain>; }` ---
+
+#        # Провайдеры нод (строгий whitelist имён, никакого чтения произвольных файлов)
+#        location ~ ^/providers/([A-Za-z0-9_-]{8,128})(?:_s[1-9])?_(?:ru|foreign|youtube)\.yaml$ {
+#            if ($is_bot) {
+#                return 444;
+#            }
+#            add_header Access-Control-Allow-Origin *;
+#            add_header Cache-Control "no-cache, no-store, must-revalidate";
+#            add_header Content-Type "text/yaml; charset=utf-8";
+#            try_files $uri =404;
+#        }
+#
+#        # Веб-страница импорта для браузеров (Zen, Chrome, Safari)
+#        location = /sub.html {
+#            add_header Cache-Control "no-cache, no-store, must-revalidate";
+#            add_header Content-Type "text/html; charset=utf-8";
+#            try_files /sub.html =404;
+#        }
+#
+#        # Невидимый авто-счётчик слотов для sub.html (только localhost)
+#        location ~ ^/slot/([A-Za-z0-9_-]{8,128})$ {
+#            if ($is_bot) {
+#                return 444;
+#            }
+#            proxy_pass http://127.0.0.1:8787;
+#            proxy_set_header Host $host;
+#            proxy_connect_timeout 1s;
+#            proxy_read_timeout 2s;
+#            add_header Cache-Control "no-cache, no-store, must-revalidate";
+#        }
+#
+#        # Конфиги подписок (строгий whitelist токена: без точек и слэшей!)
+#        location ~ ^/configs/([A-Za-z0-9_-]{8,128})$ {
+#            set $sub_token $1;
+#
+#            if ($is_bot) {
+#                return 444;
+#            }
+#            if ($is_vpn_client = 0) {
+#                rewrite ^ /sub.html last;
+#            }
+#
+#            add_header Content-Disposition 'attachment; filename="$sub_filename"';
+#            add_header Subscription-Userinfo $user_sub_info;
+#            add_header Profile-Update-Interval "24";
+#            add_header Access-Control-Allow-Origin *;
+#            add_header Cache-Control "no-cache, no-store, must-revalidate";
+#            add_header Content-Type "text/yaml; charset=utf-8";
+#            try_files /configs/${sub_token}${slot_suffix} /configs/${sub_token} =404;
+#        }
+#
+#        location ~ /\. {
+#            return 444;
+#        }
+#
+#        # Закрываем произвольный доступ к public/ (защита от утечек файлов)
+#        location / {
+#            return 404;
+#        }

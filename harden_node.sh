@@ -32,7 +32,8 @@ USE_SSHPASS=0
 ADMIN_USER=""
 DEFAULT_ADMIN_USER="${DEFAULT_ADMIN_USER:-${USER:-admin}}"
 NEW_SSH_PORT=""
-NOPASSWD_SUDO=1
+NOPASSWD_SUDO=0
+ADMIN_SUDO_PASS=""
 KEYS_FILE=""
 KEYS_FROM_HOST="${KEYS_FROM_HOST:-${SUB_HOST:-${NETHER_HOST:-nether2}}}"
 USE_REMOTE_KEYS=1
@@ -57,9 +58,10 @@ Examples:
   $SCRIPT_NAME --admin-user admin --new-ssh-port 22 --keys-file ./authorized_keys.local --password root@203.0.113.10
 
 Options:
-  --admin-user USER     Sudo user to create/configure (default prompt: admin)
+  --admin-user USER     Sudo user to create/configure (default prompt: current \$USER)
   --new-ssh-port PORT   SSH port after hardening (default: keep current port)
-  --sudo-password       Require password for sudo (default: NOPASSWD for automation)
+  --sudo-password       Require password for sudo (DEFAULT; prompts for password)
+  --nopasswd-sudo       Allow passwordless sudo (opt-in only; less secure)
   --keys-file PATH      File with SSH public keys (one per line; overrides auto-discovery)
   --keys-from-host HOST Pull ~/.ssh/authorized_keys from this SSH alias first (default: ${KEYS_FROM_HOST})
   --no-remote-keys      Skip pulling authorized_keys from ${KEYS_FROM_HOST}
@@ -85,6 +87,7 @@ while [[ $# -gt 0 ]]; do
         --admin-user)     ADMIN_USER="${2:?missing user}"; shift 2 ;;
         --new-ssh-port)   NEW_SSH_PORT="${2:?missing port}"; shift 2 ;;
         --sudo-password)  NOPASSWD_SUDO=0; shift ;;
+        --nopasswd-sudo)  NOPASSWD_SUDO=1; shift ;;
         --keys-file)      KEYS_FILE="${2:?missing keys file}"; shift 2 ;;
         --keys-from-host) KEYS_FROM_HOST="${2:?missing host}"; USE_REMOTE_KEYS=1; shift 2 ;;
         --no-remote-keys) USE_REMOTE_KEYS=0; shift ;;
@@ -178,10 +181,37 @@ else
     SCP_BIN=(scp)
 fi
 
-ask ADMIN_USER "Имя sudo-пользователя для создания" "$DEFAULT_ADMIN_USER"
-if [[ ! "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
-    echo "[!] Invalid Linux username: $ADMIN_USER" >&2
-    exit 1
+while true; do
+    ask ADMIN_USER "ЛОГИН (имя) нового sudo-пользователя (НЕ пароль! Enter = $DEFAULT_ADMIN_USER)" "$DEFAULT_ADMIN_USER"
+    if [[ "$ADMIN_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+        break
+    fi
+    echo "[!] Некорректный Linux-логин (только латиница, цифры, _ и -). Попробуйте ещё раз." >&2
+    ADMIN_USER=""
+    if [[ "$AUTO_YES" -eq 1 ]] || ! have_tty; then
+        exit 1
+    fi
+done
+
+if [[ "$NOPASSWD_SUDO" -eq 0 && "$AUTO_YES" -eq 0 ]] && have_tty; then
+    echo
+    echo "[*] Задайте пароль для sudo-пользователя '$ADMIN_USER' (SSH по паролю будет ОТКЛЮЧЁН — пароль нужен только для sudo):"
+    while true; do
+        if [[ -t 0 ]]; then
+            read -rsp "Пароль для sudo ($ADMIN_USER): " ADMIN_SUDO_PASS; echo
+            read -rsp "Повторите пароль ($ADMIN_USER): " ADMIN_SUDO_PASS2; echo
+        else
+            read -rsp "Пароль для sudo ($ADMIN_USER): " ADMIN_SUDO_PASS </dev/tty; echo >/dev/tty
+            read -rsp "Повторите пароль ($ADMIN_USER): " ADMIN_SUDO_PASS2 </dev/tty; echo >/dev/tty
+        fi
+        if [[ -z "$ADMIN_SUDO_PASS" ]]; then
+            echo "[!] Пароль не может быть пустым."
+        elif [[ "$ADMIN_SUDO_PASS" != "$ADMIN_SUDO_PASS2" ]]; then
+            echo "[!] Пароли не совпадают, попробуйте ещё раз."
+        else
+            break
+        fi
+    done
 fi
 
 CUR_SSH_PORT="${SSH_PORT:-22}"
@@ -369,10 +399,11 @@ ssh_remote() {
     local attempt=1 rc=0 can_retry=1
     [[ -p /dev/stdin || -f /dev/stdin ]] && can_retry=0
     while true; do
-        set +e
-        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
-        rc=$?
-        set -e
+        if "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi
@@ -385,10 +416,11 @@ ssh_remote() {
 scp_to_remote() {
     local attempt=1 rc=0
     while true; do
-        set +e
-        "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$1" "$TARGET:$2"
-        rc=$?
-        set -e
+        if "${SCP_BIN[@]}" "${SCP_OPTS[@]}" "$1" "$TARGET:$2"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi
@@ -477,8 +509,17 @@ if [ $(sq "$NOPASSWD_SUDO") = '1' ]; then
     echo \"\$ADMIN ALL=(ALL) NOPASSWD:ALL\" > \"/etc/sudoers.d/90-\${ADMIN}\"
     chmod 440 \"/etc/sudoers.d/90-\${ADMIN}\"
     visudo -cf \"/etc/sudoers.d/90-\${ADMIN}\" >/dev/null
+else
+    rm -f \"/etc/sudoers.d/90-\${ADMIN}\"
 fi
 "
+
+if [[ "$NOPASSWD_SUDO" -eq 0 && -n "$ADMIN_SUDO_PASS" ]]; then
+    echo "[*] Setting sudo password for '$ADMIN_USER'..."
+    REMOTE_CPW_TMP="/tmp/.vpn_cpw_$$"
+    printf '%s:%s\n' "$ADMIN_USER" "$ADMIN_SUDO_PASS" | ssh_remote "umask 077; cat > $(sq "$REMOTE_CPW_TMP")"
+    ssh_sudo "trap 'rm -f $(sq "$REMOTE_CPW_TMP")' EXIT; chpasswd < $(sq "$REMOTE_CPW_TMP")"
+fi
 
 # 2. If changing SSH port, open new port in UFW BEFORE touching sshd
 if [[ "$NEW_SSH_PORT" != "$CUR_SSH_PORT" ]]; then

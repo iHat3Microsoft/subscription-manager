@@ -337,6 +337,24 @@ async function main() {
   assert.strictEqual(wg['amnezia-wg-option'].jc, 4);
   assert.strictEqual(wg['amnezia-wg-option'].s1, 5);
 
+  // --- AWG 3.1 with I2/I3 even when I1 is omitted -------------------------------
+  const awg3I2Only = [
+    '[Interface]', 'PrivateKey = iK+xGy8bJmQ0zF3vN7sTqLpW2aD5cH8eR1uY6oB4nM0=',
+    'Address = 10.9.9.2/32', 'Jc = 3', 'Jmin = 35', 'Jmax = 80',
+    'S1 = 24', 'S2 = 42', 'S3 = 18', 'S4 = 20',
+    'H1 = 1', 'H2 = 2', 'H3 = 3', 'H4 = 4',
+    'I2 = <b 0x000100002112a442><r 12>',
+    'HeaderProtectionKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    'ContentPaddingAddition = 32-128',
+    '', '[Peer]',
+    'PublicKey = aB9cDeFgHiJkLmNoPqRsTuVwXyZ0123456789+AbCdE=',
+    'Endpoint = 1.2.3.4:48538', 'AllowedIPs = 0.0.0.0/0', ''
+  ].join('\n');
+  const parsedAwg3I2 = parsers.parseWireGuardConfig(awg3I2Only);
+  assert.strictEqual(parsedAwg3I2['amnezia-wg-option'].version, 3);
+  assert.strictEqual(parsedAwg3I2['amnezia-wg-option'].i2, '<b 0x000100002112a442><r 12>');
+  assert.strictEqual(parsedAwg3I2['amnezia-wg-option'].i1, undefined);
+
   // --- Amnezia JSON container (same doc as vpn:// payload) -----------------------
   const last = {
     hostName: '5.6.7.8', port: 34567,

@@ -300,10 +300,11 @@ ssh_remote() {
         can_retry=0
     fi
     while true; do
-        set +e
-        "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"
-        rc=$?
-        set -e
+        if "${SSH_BIN[@]}" "${SSH_OPTS[@]}" "$TARGET" "$@"; then
+            rc=0
+        else
+            rc=$?
+        fi
         if [[ "$rc" -ne 255 || "$can_retry" -eq 0 || "$attempt" -ge 4 ]]; then
             return "$rc"
         fi
@@ -771,7 +772,13 @@ if [[ "$ENABLE_AWG" -eq 1 ]]; then
             if [[ -n "$SAVED_PORT" ]]; then
                 AWG_PORT="$SAVED_PORT"
             else
-                AWG_PORT="$((45000 + RANDOM % 15000))"
+                while true; do
+                    AWG_PORT="$((10000 + RANDOM % 50000))"
+                    case "$AWG_PORT" in
+                        51820|51821|55424|39743|8443) continue ;;
+                        *) break ;;
+                    esac
+                done
             fi
         fi
         echo "[*] Installing AmneziaWG 3.1 kernel module on UDP port $AWG_PORT (bivlked/amneziawg-installer)..."
@@ -786,6 +793,7 @@ bash /opt/vpn-installers/install_amneziawg.sh \
     --no-tweaks \
     --no-reboot \
     --protocol=3.1 \
+    --subnet=10.9.0.0/22 \
     --port=${AWG_PORT} \
     --route-all \
     --clients-subdir \
@@ -795,10 +803,11 @@ bash /opt/vpn-installers/install_amneziawg.sh \
         REBOOT_COUNT=0
         MAX_REBOOTS=3
         while true; do
-            set +e
-            ssh_sudo "$INSTALL_CMD"
-            RC=$?
-            set -e
+            if ssh_sudo "$INSTALL_CMD"; then
+                RC=0
+            else
+                RC=$?
+            fi
             if [[ "$RC" -eq 0 ]]; then
                 break
             elif [[ "$RC" -eq 75 ]]; then
@@ -988,10 +997,11 @@ done"
 
     UPLOAD_ATTEMPT=1
     while true; do
-        set +e
-        ssh "${NETHER_SSH_OPTS[@]}" "$NETHER_HOST" "bash -c $(printf '%q' "$REMOTE_UNPACK_CMD")" < "$UPLOAD_TAR"
-        URC=$?
-        set -e
+        if ssh "${NETHER_SSH_OPTS[@]}" "$NETHER_HOST" "bash -c $(printf '%q' "$REMOTE_UNPACK_CMD")" < "$UPLOAD_TAR"; then
+            URC=0
+        else
+            URC=$?
+        fi
         if [[ "$URC" -eq 0 ]]; then
             break
         elif [[ "$URC" -eq 255 && "$UPLOAD_ATTEMPT" -lt 4 ]]; then
@@ -1019,10 +1029,11 @@ echo
 echo "[*] Running $BUILD_CMD on $NETHER_HOST..."
 BUILD_ATTEMPT=1
 while true; do
-    set +e
-    ssh "${NETHER_SSH_OPTS[@]}" -tt "$NETHER_HOST" "bash -ic $(sq "cd $(sq "$DATA_DIR") && $BUILD_CMD")"
-    BRC=$?
-    set -e
+    if ssh "${NETHER_SSH_OPTS[@]}" -tt "$NETHER_HOST" "bash -ic $(sq "cd $(sq "$DATA_DIR") && $BUILD_CMD")"; then
+        BRC=0
+    else
+        BRC=$?
+    fi
     if [[ "$BRC" -eq 0 ]]; then
         break
     elif [[ "$BRC" -eq 255 && "$BUILD_ATTEMPT" -lt 4 ]]; then
