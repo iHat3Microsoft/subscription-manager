@@ -438,7 +438,7 @@ function buildProxyGroups() {
       interval: 120,
       timeout: 5000,
       'max-failed-times': 3,
-      'exclude-filter': '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
+      'exclude-filter': '(?i)((^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])|^мск->)',
       use: ['foreign_servers']
     }
   ];
@@ -1296,6 +1296,51 @@ function isCdnProxy(p) {
   return /(?:^|[\s_-])(cdn|бс|whitelist|beget)(?:$|[\s_-])/i.test(String(p.name || ''));
 }
 
+const CASCADE_PREFIX = 'МСК->';
+const CASCADE_DIALER_GROUP = '♻️ Автовыбор РФ';
+
+function isCascadeProxy(p) {
+  if (!p || typeof p !== 'object') return false;
+  return Boolean(p['dialer-proxy']) || String(p.name || '').startsWith(CASCADE_PREFIX);
+}
+
+function getCascadeProtocolScore(p) {
+  const type = String((p && p.type) || '').toLowerCase();
+  // Prefer VLESS (TCP/XHTTP/Reality: works cleanly over any RU hop — UDP Hy2/AWG or TCP fallback,
+  // no double-QUIC jitter); fall back to Hysteria 2 when a server has no VLESS.
+  // Never cascade WireGuard/AWG (same PrivateKey via 2 endpoints causes self-roaming collisions).
+  if (type === 'vless') return String(p.network || '').toLowerCase() === 'xhttp' ? 30 : 25;
+  if (type === 'hysteria2' || type === 'hysteria') return 15;
+  return 0;
+}
+
+function buildCascadeProxies(foreignProxies, ruProxies) {
+  if (!Array.isArray(ruProxies) || ruProxies.length === 0) return [];
+  if (!Array.isArray(foreignProxies) || foreignProxies.length === 0) return [];
+
+  const bestByServer = new Map();
+  for (const p of foreignProxies) {
+    if (!p || isCascadeProxy(p) || isCdnProxy(p)) continue;
+    const score = getCascadeProtocolScore(p);
+    if (score <= 0) continue;
+    const hostKey = String(p.server || '').trim().toLowerCase();
+    if (!hostKey) continue;
+    const prev = bestByServer.get(hostKey);
+    if (!prev || score > prev.score) {
+      bestByServer.set(hostKey, { proxy: p, score });
+    }
+  }
+
+  const cascades = [];
+  for (const { proxy } of bestByServer.values()) {
+    const clone = JSON.parse(JSON.stringify(proxy));
+    clone.name = `${CASCADE_PREFIX}${clone.name}`;
+    clone['dialer-proxy'] = CASCADE_DIALER_GROUP;
+    cascades.push(clone);
+  }
+  return cascades.sort(sortProxies);
+}
+
 function sortProxies(a, b) {
   const aName = String((a && a.name) || '');
   const bName = String((b && b.name) || '');
@@ -1303,6 +1348,12 @@ function sortProxies(a, b) {
   const bPin = bName.startsWith('0_');
   if (aPin && !bPin) return -1;
   if (!aPin && bPin) return 1;
+
+  // Cascade proxies (МСК->...) ALWAYS sit at the very bottom as last-resort fallback
+  const aCascade = isCascadeProxy(a);
+  const bCascade = isCascadeProxy(b);
+  if (!aCascade && bCascade) return -1;
+  if (aCascade && !bCascade) return 1;
 
   const aCdn = isCdnProxy(a);
   const bCdn = isCdnProxy(b);
@@ -1321,7 +1372,8 @@ function sortProxies(a, b) {
 }
 
 function getProxyDedupKey(p) {
-  const base = `${p.type}:${p.server}:${p.port}`;
+  const dialer = p && p['dialer-proxy'] ? `:via=${p['dialer-proxy']}` : '';
+  const base = `${p.type}:${p.server}:${p.port}${dialer}`;
   if (p.type === 'vless' || p.type === 'vmess' || p.type === 'trojan') {
     const sec = p['reality-opts'] ? 'reality' : (p.tls ? 'tls' : 'none');
     const netPath =
@@ -1660,17 +1712,23 @@ function addCountryFlag(p, defaultFlag = '') {
 }
 
 function sortYoutubeProxies(foreignProxies) {
-  const excluded = [];
-  const rest = [];
+  const directExcluded = [];
+  const directRest = [];
+  const cascadeExcluded = [];
+  const cascadeRest = [];
   for (const p of foreignProxies || []) {
     const name = String((p && p.name) || '');
-    if (GEMINI_EXCLUDE_REGEX.test(name)) {
-      excluded.push(p);
+    const isGeminiExcluded = GEMINI_EXCLUDE_REGEX.test(name);
+    if (isCascadeProxy(p)) {
+      if (isGeminiExcluded) cascadeExcluded.push(p);
+      else cascadeRest.push(p);
+    } else if (isGeminiExcluded) {
+      directExcluded.push(p);
     } else {
-      rest.push(p);
+      directRest.push(p);
     }
   }
-  return [...excluded, ...rest];
+  return [...directExcluded, ...directRest, ...cascadeExcluded, ...cascadeRest];
 }
 
 // Process all users in the data directory
@@ -1738,7 +1796,11 @@ async function buildAll(overrideArg) {
     foreignProxies = foreignProxies.map(sanitizeWireGuard).filter(isValidProxy);
 
     ruProxies = deduplicateProxies(ruProxies).map(p => addCountryFlag(p, '🇷🇺'));
-    foreignProxies = deduplicateProxies(foreignProxies).map(p => addCountryFlag(p));
+    const directForeignProxies = deduplicateProxies(foreignProxies).map(p => addCountryFlag(p));
+    foreignProxies = deduplicateProxies([
+      ...directForeignProxies,
+      ...buildCascadeProxies(directForeignProxies, ruProxies)
+    ]);
     const youtubeProxies = sortYoutubeProxies(foreignProxies);
 
     if (ruProxies.length === 0 && foreignProxies.length === 0) {
@@ -1801,17 +1863,23 @@ async function buildAll(overrideArg) {
           .map(p => applyAwg3Obfuscation(p, `${token}:${slotName}:foreign:${p.server}:${p.port}`, userSeedOffset + slotIdx))
           .map(p => addCountryFlag(p));
 
-        const slotForeignProxies = slotForeignRaw.length > 0
-          ? mergeSlotProxies(foreignProxies, slotForeignRaw)
-          : foreignProxies;
+        const slotForeignDirect = slotForeignRaw.length > 0
+          ? mergeSlotProxies(directForeignProxies, slotForeignRaw)
+          : directForeignProxies;
+        const slotRuEffective = slotRuRaw.length > 0
+          ? mergeSlotProxies(ruProxies, slotRuRaw)
+          : ruProxies;
+        const slotForeignProxies = deduplicateProxies([
+          ...slotForeignDirect,
+          ...buildCascadeProxies(slotForeignDirect, slotRuEffective)
+        ]);
         const slotYoutubeProxies = sortYoutubeProxies(slotForeignProxies);
 
         let slotRuUrl = `${BASE_URL}/providers/${token}_ru.yaml`;
         if (slotRuRaw.length > 0) {
-          const slotRuProxies = mergeSlotProxies(ruProxies, slotRuRaw);
           fs.writeFileSync(
             path.join(PROVIDERS_DIR, `${token}_${slotName}_ru.yaml`),
-            yaml.dump({ proxies: slotRuProxies }, { indent: 2, lineWidth: -1 })
+            yaml.dump({ proxies: slotRuEffective }, { indent: 2, lineWidth: -1 })
           );
           slotRuUrl = `${BASE_URL}/providers/${token}_${slotName}_ru.yaml`;
         } else {
@@ -1882,6 +1950,8 @@ async function buildAll(overrideArg) {
 module.exports = {
   isAwgProxy,
   isCdnProxy,
+  isCascadeProxy,
+  buildCascadeProxies,
   sortProxies,
   getProxyDedupKey,
   deduplicateProxies,

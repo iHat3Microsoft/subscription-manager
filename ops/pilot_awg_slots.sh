@@ -98,10 +98,22 @@ fi
 [ -n \"\$NODE_BIN\" ] || { echo \"[!] node binary not found on remote\" >&2; exit 1; }
 sed \"s|^ExecStart=.*|ExecStart=\${NODE_BIN} ${SUBMAN_DIR}/ops/slot-counter.js|\" \"${SUBMAN_DIR}/ops/subman-slot-counter.service\" > /etc/systemd/system/subman-slot-counter.service
 systemctl daemon-reload
-systemctl enable --now subman-slot-counter.service
-systemctl is-active --quiet subman-slot-counter.service
-curl -fsS http://127.0.0.1:8787/health
-echo
+systemctl enable subman-slot-counter.service
+systemctl restart subman-slot-counter.service
+OK=0
+for i in \$(seq 1 25); do
+    if curl -fsS http://127.0.0.1:8787/health; then
+        echo
+        OK=1
+        break
+    fi
+    sleep 0.2
+done
+if [ \"\$OK\" -ne 1 ]; then
+    echo \"[!] subman-slot-counter did not answer on 127.0.0.1:8787:\" >&2
+    journalctl -u subman-slot-counter.service -n 20 --no-pager >&2 || true
+    exit 1
+fi
 '"
 
 # 4. Surgically patch ONLY sub.* in /opt/xray-vps-setup/angie.conf (backup + angie -t + rollback)

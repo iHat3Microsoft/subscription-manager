@@ -84,8 +84,8 @@ async function testProxyGroups() {
   assert.strictEqual(lbGroup.strategy, 'sticky-sessions');
   assert.strictEqual(
     lbGroup['exclude-filter'],
-    '(?i)(^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])',
-    'load-balance must exclude CDN/whitelist nodes'
+    '(?i)((^|[\\s_-])(cdn|бс|whitelist)($|[\\s_-])|^мск->)',
+    'load-balance must exclude CDN/whitelist and MSK cascade nodes'
   );
 
   const autoGroup = groups.find(g => g.name === '♻️ Автовыбор');
