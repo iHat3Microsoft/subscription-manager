@@ -1058,6 +1058,7 @@ function generateConfig(userName, ruProviderUrl, foreignProviderUrl, excludePack
     'tcp-concurrent': false,
     'keep-alive-idle': 30,
     'keep-alive-interval': 15,
+    'etag-support': true,
 
     profile: {
       'store-selected': true

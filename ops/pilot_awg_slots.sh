@@ -76,14 +76,19 @@ sys.stdout.buffer.write(buf.getvalue())
 PY
 echo "    [OK] Залиты s1..s${SLOTS}/foreign/${AWG_FNAME}"
 
-# 3. Copy ops/slot-counter.js & systemd unit to nether2 and start localhost counter
+# 3. Copy ops/slot-counter.js & systemd unit to nether2 (via /tmp, then sudo install)
 echo
 echo "[3/5] Ставлю локальный счётчик слотов (127.0.0.1:8787) на ${NETHER_HOST}..."
 tar -C "$SCRIPT_DIR" -cf - ops/slot-counter.js ops/subman-slot-counter.service \
-    | ssh "${SSH_OPTS[@]}" "$NETHER_HOST" "tar -C '${SUBMAN_DIR}' -xf -"
+    | ssh "${SSH_OPTS[@]}" "$NETHER_HOST" "rm -rf /tmp/subman_ops_stage && mkdir -p /tmp/subman_ops_stage && tar -C /tmp/subman_ops_stage -xf -"
 
 ssh -tt "${SSH_OPTS[@]}" "$NETHER_HOST" "sudo bash -c '
 set -euo pipefail
+mkdir -p \"${SUBMAN_DIR}/ops\"
+cp -f /tmp/subman_ops_stage/ops/slot-counter.js \"${SUBMAN_DIR}/ops/slot-counter.js\"
+cp -f /tmp/subman_ops_stage/ops/subman-slot-counter.service \"${SUBMAN_DIR}/ops/subman-slot-counter.service\"
+chmod 644 \"${SUBMAN_DIR}/ops/slot-counter.js\" \"${SUBMAN_DIR}/ops/subman-slot-counter.service\"
+rm -rf /tmp/subman_ops_stage
 NODE_BIN=\"\$(command -v node || true)\"
 if [ -z \"\$NODE_BIN\" ]; then
     for p in /usr/bin/node /usr/local/bin/node /root/.nvm/versions/node/*/bin/node /home/*/.nvm/versions/node/*/bin/node; do
