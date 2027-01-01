@@ -724,14 +724,20 @@ if [[ "$ENABLE_HY2" -eq 1 ]]; then
     [[ -n "$DOMAIN" ]] && HY2_ARGS+=(--domain "$DOMAIN")
     [[ -n "$EMAIL" ]] && HY2_ARGS+=(--email "$EMAIL")
     [[ "$FORCE" -eq 0 ]] && HY2_ARGS+=(--skip-existing)
-    # Reuse the certbot cert & local decoy site if Nginx/VLESS was deployed
+    # Reuse the certbot cert & local decoy site if Nginx/VLESS was deployed (now or earlier)
+    HY2_REUSE_CERT=0
     if [[ "$ENABLE_REALITY" -eq 1 || "$ENABLE_XHTTP" -eq 1 ]]; then
+        HY2_REUSE_CERT=1
+    elif [[ "$(ssh_sudo "test -s /etc/hysteria/fullchain.pem && test -s /etc/hysteria/privkey.pem && echo yes || echo no" | tr -d '\r\n')" == "yes" ]]; then
+        HY2_REUSE_CERT=1
+    fi
+    if [[ "$HY2_REUSE_CERT" -eq 1 ]]; then
         HY2_ARGS+=(--tls-cert /etc/hysteria/fullchain.pem --tls-key /etc/hysteria/privkey.pem --masquerade-url "http://127.0.0.1:4124")
     fi
     bash "$SCRIPT_DIR/gen_hy2.sh" "${HY2_ARGS[@]}" "$TARGET" "${USERS[@]}"
     # Re-apply cert ownership/permissions after hysteria user exists & restart cleanly
-    if [[ "$ENABLE_REALITY" -eq 1 || "$ENABLE_XHTTP" -eq 1 ]]; then
-        ssh_sudo "/etc/letsencrypt/renewal-hooks/deploy/vpn-node-reload.sh"
+    if [[ "$HY2_REUSE_CERT" -eq 1 ]]; then
+        ssh_sudo "test -x /etc/letsencrypt/renewal-hooks/deploy/vpn-node-reload.sh && /etc/letsencrypt/renewal-hooks/deploy/vpn-node-reload.sh || true"
     fi
 else
     echo "[*] Step 3/5: Hysteria 2 disabled, skipping."
